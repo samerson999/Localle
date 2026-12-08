@@ -9,7 +9,6 @@ import { erroHttp, fetchOuErro } from './apiErro';
 
 const POLL_MS = 30000;
 const LIVE_HISTORY = 120; // pontos por veículo real guardados no navegador (o replay busca na API)
-export const LIVE_GROUP = { id: 'g_api', name: 'Frota real (rastreador)' };
 
 export async function apiCall(cmd: string) {
   const r = await fetchOuErro('/api-rastreio?cmd=' + encodeURIComponent(cmd));
@@ -59,7 +58,7 @@ function toAsset(o: any, prev: any) {
     driverName: (driverName || '').trim(),
     // motorista vem da plataforma, a menos que o usuário tenha vinculado outro cadastro manualmente
     driverId: prev?.driverId && !prev.driverId.startsWith('rd_') ? prev.driverId : driverOf(o.name)?.id,
-    groupIds: prev?.groupIds?.length ? prev.groupIds : [LIVE_GROUP.id],
+    groupIds: prev?.groupIds ?? [],
     tracker: { imei: o.imei, model: o.device || o.protocol, iccid: o.sim_number || '', linkedAt: prev?.tracker?.linkedAt || Date.now(), live: true },
   };
 }
@@ -99,9 +98,8 @@ export async function syncObjects() {
         if (h[h.length - 1]?.[0] !== v.lastUpdate) history[id] = [...h, [v.lastUpdate, v.pos[0], v.pos[1], Math.round(v.speed), v.ignition ? 1 : 0]].slice(-LIVE_HISTORY);
         vehicles[id] = v;
       }
-      const groups = s.groups.some((g: any) => g.id === LIVE_GROUP.id) ? s.groups : [...s.groups, LIVE_GROUP];
       const drivers = addDrivers(s.drivers, objs.map((o) => driverOf(o.name)).filter(Boolean) as any[]);
-      return { assets, vehicles, history, groups, drivers };
+      return { assets, vehicles, history, drivers };
     });
     useRastreio.setState({ status: 'ok', ts: Date.now(), count: objs.length, error: '' });
   } catch (e: any) {
@@ -235,7 +233,6 @@ export function purgeApiData() {
       vehicles: drop(s.vehicles),
       history: drop(s.history),
       drivers: s.drivers.filter((d: any) => !fromApi(d.id)),
-      groups: s.groups.filter((g: any) => g.id !== LIVE_GROUP.id),
       events: s.events.filter((e: any) => !String(e.id).includes('rt:') && !fromApi(e.assetId) && !fromApi(e.driverId)),
       alerts: s.alerts.filter((a: any) => !String(a.id).includes('rt:') && !fromApi(a.assetId)),
       apiEventsBackfilled: false,

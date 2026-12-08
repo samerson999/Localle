@@ -22,6 +22,16 @@ export interface Store {
 const STORE_KEY = 'localle-v1';
 try { localStorage.removeItem('rastreio-white-label-v1'); } catch { /* sem armazenamento */ }
 // declarado antes da store: a mesclagem do estado salvo roda durante a criação dela
+// O grupo fixo "Frota real (rastreador)" (g_api) era injetado pelo front para todos os clientes; estado salvo antes disso ainda o traz.
+const GRUPO_FIXO_ANTIGO = 'g_api';
+export function limparGrupoFixo(persisted: any) {
+  if (!persisted || !Array.isArray(persisted.groups) || !persisted.groups.some((g: any) => g?.id === GRUPO_FIXO_ANTIGO)) return persisted;
+  return {
+    ...persisted,
+    groups: persisted.groups.filter((g: any) => g?.id !== GRUPO_FIXO_ANTIGO),
+    assets: Array.isArray(persisted.assets) ? persisted.assets.map((a: any) => (a?.groupIds?.includes(GRUPO_FIXO_ANTIGO) ? { ...a, groupIds: a.groupIds.filter((id: string) => id !== GRUPO_FIXO_ANTIGO) } : a)) : persisted.assets,
+  };
+}
 const DEFAULT_MODULES = { monitoramento: true, ativos: true, manutencao: true, combustivel: true, checklist: true, viagens: true, multas: true, jornada: true, ranking: true, pneus: true };
 
 // Gravação no localStorage com folga: posições chegam o tempo todo pelo tempo real. Gravar (e serializar)
@@ -93,7 +103,7 @@ export const useStore = create<Store>()(
       name: STORE_KEY,
       storage: idleStorage(),
       // coleções novas (que o estado salvo ainda não tem) entram vazias; módulos ligados por padrão quando faltarem
-      merge: (persisted: any, current: any) => ({ ...current, ...persisted, revenda: persisted?.revenda ? { ...persisted.revenda, modules: { ...DEFAULT_MODULES, ...(persisted.revenda.modules || {}) } } : current.revenda }),
+      merge: (persisted: any, current: any) => ({ ...current, ...limparGrupoFixo(persisted), revenda: persisted?.revenda ? { ...persisted.revenda, modules: { ...DEFAULT_MODULES, ...(persisted.revenda.modules || {}) } } : current.revenda }),
       partialize: (s: any) => { const { upsert, remove, patch, sendCommand, linkTracker, ...rest } = s; return rest; },
     }
   )

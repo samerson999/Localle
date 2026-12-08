@@ -96,7 +96,7 @@ export default function Inicio() {
     </div>
   );
 
-  const gruposComFrota = groups.filter((g: any) => g.id !== 'g_api' && todos.some((a: any) => a.groupIds?.includes(g.id)));
+  const gruposComFrota = groups.filter((g: any) => todos.some((a: any) => a.groupIds?.includes(g.id)));
   const mostraGrupos = gruposComFrota.length > 0 && !grupo;
 
   return (

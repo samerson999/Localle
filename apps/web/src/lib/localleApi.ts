@@ -11,7 +11,6 @@ import { useStore } from './store';
 import { estadoSemCliente } from './estadoInicial';
 import * as M from './localleModulos';
 import { motoristaDoAtivo } from './driverLinks';
-import { LIVE_GROUP } from './rastreioApi';
 import { erroHttp, fetchOuErro, mensagemDeErro, MSG_SESSAO } from './apiErro';
 
 // Integração com o NOSSO backend (apps/api): login e frota
@@ -692,10 +691,7 @@ const LIVE_HISTORY = 120;
 
 export async function syncFrota() {
   const rows = await apiGet<CurrentRow[]>('/monitoring/current');
-  useStore.getState().patch((s: any) => {
-    const groups = s.groups.some((g: any) => g.id === LIVE_GROUP.id) ? s.groups : [...s.groups, LIVE_GROUP];
-    return { ...mesclarFrota(s, rows, LIVE_GROUP.id), groups };
-  });
+  useStore.getState().patch((s: any) => mesclarFrota(s, rows));
   useLocalle.setState({ status: 'ok', ts: Date.now(), count: rows.length, error: '' });
 }
 
@@ -972,8 +968,8 @@ export async function syncGrupos() {
   const grupos = (await apiGet<any[]>('/grupos')).map(M.grupoToGroup);
   const porAtivo = M.groupIdsByAsset(grupos);
   patch((s) => ({
-    groups: [...grupos, ...s.groups.filter((g: any) => g.id === LIVE_GROUP.id)],
-    assets: s.assets.map((a: any) => (isRealAsset(a) ? { ...a, groupIds: [...(porAtivo[a.id] || []), ...(a.groupIds?.includes(LIVE_GROUP.id) ? [LIVE_GROUP.id] : [])] } : a)),
+    groups: grupos,
+    assets: s.assets.map((a: any) => (isRealAsset(a) ? { ...a, groupIds: porAtivo[a.id] || [] } : a)),
   }));
 }
 export async function salvarGrupo(g: { id?: string; name: string }) {

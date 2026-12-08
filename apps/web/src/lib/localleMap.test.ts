@@ -22,22 +22,23 @@ describe('createSseParser', () => {
 
 describe('toAsset / toVehicle', () => {
   it('ativo com rastreador vira veículo real com origem localle; sem rastreador, sem tracker', () => {
-    expect(toAsset(row(), undefined, 'g').tracker).toMatchObject({ id: 'r1', live: true, source: 'localle' });
-    expect(toAsset(row({ rastreadorId: null }), undefined, 'g').tracker).toBeUndefined();
-    expect(toAsset(row(), { groupIds: ['x'] }, 'g').groupIds).toEqual(['x']);
+    expect(toAsset(row(), undefined).tracker).toMatchObject({ id: 'r1', live: true, source: 'localle' });
+    expect(toAsset(row({ rastreadorId: null }), undefined).tracker).toBeUndefined();
+    expect(toAsset(row(), { groupIds: ['x'] }).groupIds).toEqual(['x']);
+    expect(toAsset(row(), undefined).groupIds).toEqual([]); // sem grupo fixo da tela: grupos vêm só da API
   });
 
   it('ativo sem placa: nome vem do rótulo (identificador) e a placa fica vazia; apelido do cadastro fica', () => {
     const semPlaca = row({ plate: null, rotulo: 'RETRO-01' });
-    expect(toAsset(semPlaca, undefined, 'g')).toMatchObject({ name: 'RETRO-01', plate: '' });
-    expect(toAsset(semPlaca, { name: 'RETRO-01', serial: 'RETRO-01' }, 'g').name).toBe('RETRO-01');
-    expect(toAsset(semPlaca, { name: 'Retro do pátio' }, 'g').name).toBe('Retro do pátio');
+    expect(toAsset(semPlaca, undefined)).toMatchObject({ name: 'RETRO-01', plate: '' });
+    expect(toAsset(semPlaca, { name: 'RETRO-01', serial: 'RETRO-01' }).name).toBe('RETRO-01');
+    expect(toAsset(semPlaca, { name: 'Retro do pátio' }).name).toBe('Retro do pátio');
   });
 
   it('com placa, a placa é o nome exibido e o apelido fica à parte (nunca a substitui)', () => {
-    expect(toAsset(row(), { name: 'Caminhão do Zé', plate: 'ABC1D23' }, 'g')).toMatchObject({ name: 'ABC1D23', apelido: 'Caminhão do Zé', plate: 'ABC1D23' });
-    expect(toAsset(row(), { apelido: 'Caminhão do Zé', name: 'ABC1D23' }, 'g')).toMatchObject({ name: 'ABC1D23', apelido: 'Caminhão do Zé' });
-    expect(toAsset(row(), { name: 'ABC1D23', plate: 'ABC1D23' }, 'g').apelido).toBe('');
+    expect(toAsset(row(), { name: 'Caminhão do Zé', plate: 'ABC1D23' })).toMatchObject({ name: 'ABC1D23', apelido: 'Caminhão do Zé', plate: 'ABC1D23' });
+    expect(toAsset(row(), { apelido: 'Caminhão do Zé', name: 'ABC1D23' })).toMatchObject({ name: 'ABC1D23', apelido: 'Caminhão do Zé' });
+    expect(toAsset(row(), { name: 'ABC1D23', plate: 'ABC1D23' }).apelido).toBe('');
   });
 
   it('nomeDoAtivo: placa, depois apelido, depois código', () => {
@@ -47,9 +48,9 @@ describe('toAsset / toVehicle', () => {
   });
 
   it('ícone ilustrado vem da API; null limpa; resposta sem o campo mantém o do navegador', () => {
-    expect(toAsset(row({ icone: '02-sedan' }), { icon: '08-motocicleta' }, 'g').icon).toBe('02-sedan');
-    expect(toAsset(row({ icone: null }), { icon: '08-motocicleta' }, 'g').icon).toBe('');
-    expect(toAsset(row(), { icon: '08-motocicleta' }, 'g').icon).toBe('08-motocicleta');
+    expect(toAsset(row({ icone: '02-sedan' }), { icon: '08-motocicleta' }).icon).toBe('02-sedan');
+    expect(toAsset(row({ icone: null }), { icon: '08-motocicleta' }).icon).toBe('');
+    expect(toAsset(row(), { icon: '08-motocicleta' }).icon).toBe('08-motocicleta');
   });
 
   it('telemetria que a API não envia fica null, mesmo com valor de exemplo salvo no navegador', () => {
@@ -172,20 +173,20 @@ describe('mesclarFrota', () => {
   };
 
   it('retira ativo da API que não veio na frota do cliente, com veículo e trilha', () => {
-    const r = mesclarFrota(s, [row()], 'g');
+    const r = mesclarFrota(s, [row()]);
     expect(r.assets.map((a) => a.id)).toEqual(['lc_a1', 'local_x']);
     expect(Object.keys(r.vehicles)).toEqual(['lc_a1']);
     expect(r.history).toEqual({});
   });
 
   it('atualiza o ativo que veio, mantendo o que é do navegador, e inclui o novo', () => {
-    const r = mesclarFrota(s, [row(), row({ assetId: 'a2', plate: 'NOV1A22' })], 'g');
+    const r = mesclarFrota(s, [row(), row({ assetId: 'a2', plate: 'NOV1A22' })]);
     expect(r.assets.find((a) => a.id === 'lc_a1').apelido).toBe('Van');
     expect(r.assets.find((a) => a.id === 'lc_a2').plate).toBe('NOV1A22');
     expect(r.vehicles.lc_a2.pos).toEqual([-8.05, -34.88]);
   });
 
   it('frota vazia retira todos os ativos da API', () => {
-    expect(mesclarFrota(s, [], 'g').assets.map((a) => a.id)).toEqual(['local_x']);
+    expect(mesclarFrota(s, []).assets.map((a) => a.id)).toEqual(['local_x']);
   });
 });

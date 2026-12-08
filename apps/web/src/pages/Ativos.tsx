@@ -820,7 +820,7 @@ function Composicao({ tractorId }: { tractorId: string }) {
   );
 }
 
-// grupos da API (uuid); o "Frota real (rastreador)" é só da tela e não se edita aqui
+// grupos da API (uuid); grupos locais antigos não se editam aqui
 const ehGrupoApi = (g: any) => /^[0-9a-f-]{36}$/i.test(g.id);
 
 function Grupos() {

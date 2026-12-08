@@ -25,7 +25,7 @@ export const nomeDoAtivo = (plate?: string | null, apelido?: string | null, rese
 export const apelidoDe = (name: unknown, ...identificacoes: (string | null | undefined)[]) =>
   typeof name === 'string' && name.trim() && !identificacoes.includes(name) ? name.trim() : '';
 
-export function toAsset(row: CurrentRow, prev: any, liveGroupId: string) {
+export function toAsset(row: CurrentRow, prev: any) {
   const apelido = prev?.apelido ?? apelidoDe(prev?.name, prev?.plate, prev?.serial, row.plate, row.rotulo);
   return {
     kind: 'veiculo', meter: 'km', kmSource: 'rastreador', kmOffset: 0, customFields: [], active: true, photo: '', journeySource: 'teclado', fuelBudget: 0, fuelGoal: 0, specs: {},
@@ -36,7 +36,7 @@ export function toAsset(row: CurrentRow, prev: any, liveGroupId: string) {
     plate: row.plate ?? '',
     // ícone ilustrado é do cadastro na API; resposta sem o campo (API antiga) mantém o do navegador
     icon: row.icone === undefined ? prev?.icon : row.icone || '',
-    groupIds: prev?.groupIds?.length ? prev.groupIds : [liveGroupId],
+    groupIds: prev?.groupIds ?? [], // grupos vêm de syncGrupos (API); nada de grupo fixo da tela
     tracker: row.rastreadorId
       ? { ...prev?.tracker, id: row.rastreadorId, imei: row.imei ?? prev?.tracker?.imei, model: row.modelo ?? prev?.tracker?.model, instalacaoId: row.instalacaoId ?? null,
           linkedAt: row.instaladoEm ? Date.parse(row.instaladoEm) : prev?.tracker?.linkedAt || Date.now(), live: true, source: 'localle' }
@@ -76,7 +76,7 @@ export function toVehicle(row: CurrentRow, prev: any) {
  * (`lc_…`) que não veio nela saiu (inativado, apagado, ou era de outra sessão salva no navegador) e é retirado,
  * com veículo e trilha — nunca fica na tela de quem não é dono dele.
  */
-export function mesclarFrota(s: { assets: any[]; vehicles: Record<string, any>; history: Record<string, any> }, rows: CurrentRow[], liveGroupId: string) {
+export function mesclarFrota(s: { assets: any[]; vehicles: Record<string, any>; history: Record<string, any> }, rows: CurrentRow[]) {
   const byId: Record<string, any> = Object.fromEntries(s.assets.map((a) => [a.id, a]));
   const daResposta = new Set(rows.map((r) => assetIdFor(r.assetId)));
   const fora = (id: string) => id.startsWith('lc_') && !daResposta.has(id);
@@ -85,7 +85,7 @@ export function mesclarFrota(s: { assets: any[]; vehicles: Record<string, any>; 
   const history = Object.fromEntries(Object.entries(s.history).filter(([id]) => !fora(id)));
   for (const row of rows) {
     const id = assetIdFor(row.assetId);
-    const a = toAsset(row, byId[id], liveGroupId);
+    const a = toAsset(row, byId[id]);
     const i = assets.findIndex((x) => x.id === id);
     if (i >= 0) assets[i] = a; else assets.push(a);
     const v = toVehicle(row, vehicles[id]);
