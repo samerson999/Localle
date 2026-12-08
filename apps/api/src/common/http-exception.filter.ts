@@ -19,6 +19,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const req = http.getRequest<Request & { auth?: RequestAuth }>();
     const res = http.getResponse<Response>();
     const esperada = exception instanceof HttpException;
+    const leitura = esperada ? null : erroDeLeitura(exception);
+    if (leitura) {
+      this.logger.warn(`${leitura.status} ${req.method} ${req.originalUrl ?? req.url} — ${contexto(req.auth)}: corpo recusado (${leitura.tipo})`);
+      if (!res.headersSent) res.status(leitura.status).json({ statusCode: leitura.status, message: leitura.mensagem });
+      return;
+    }
     const status = esperada ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
     const corpo = esperada ? exception.getResponse() : null;
 
@@ -36,6 +42,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
         : { statusCode: status, message: 'Erro inesperado no servidor. Tente de novo; se persistir, avise o suporte.' },
     );
   }
+}
+
+/**
+ * Erro do body-parser do Express (JSON malformado, corpo acima do limite de main.ts): não é HttpException, mas é
+ * culpa do pedido, não do servidor. Antes caía no 500 genérico — foi o "não foi possível salvar a OS" com foto anexada.
+ */
+function erroDeLeitura(e: unknown): { status: number; tipo: string; mensagem: string } | null {
+  const x = e as { status?: unknown; type?: unknown } | null;
+  if (!x || typeof x.status !== 'number' || typeof x.type !== 'string' || x.status < 400 || x.status >= 500) return null;
+  if (x.type === 'entity.too.large') return { status: 413, tipo: x.type, mensagem: 'O envio passou do tamanho aceito. Reduza ou remova anexos e tente de novo.' };
+  if (x.type === 'entity.parse.failed') return { status: 400, tipo: x.type, mensagem: 'Pedido em formato inválido' };
+  return { status: x.status, tipo: x.type, mensagem: 'Pedido recusado pelo servidor' };
 }
 
 function contexto(auth: RequestAuth | undefined): string {

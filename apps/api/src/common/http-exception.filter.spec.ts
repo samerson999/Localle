@@ -26,6 +26,17 @@ describe('HttpExceptionFilter', () => {
     expect(msg).toContain('relation "x" does not exist');
   });
 
+  it('corpo acima do limite (body-parser) vira 413 legível e loga warn, não 500', () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { res, host: h } = host({ method: 'PUT', originalUrl: '/manutencao/os/1', auth: { userId: 'u1', clientId: 'c1', role: 'admin' } });
+    new HttpExceptionFilter().catch(Object.assign(new Error('request entity too large'), { status: 413, type: 'entity.too.large' }), h);
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json.mock.calls[0][0].message).toMatch(/tamanho aceito/);
+    expect(error).not.toHaveBeenCalled();
+    expect(String(warn.mock.calls[0][0])).toContain('413 PUT /manutencao/os/1');
+  });
+
   it('HttpException do código passa intacta e 4xx não loga', () => {
     const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const { res, host: h } = host({ method: 'GET', originalUrl: '/x' });
