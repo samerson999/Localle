@@ -2,7 +2,6 @@
 // sem banco, o mesmo cálculo roda aqui sobre os dados da simulação.
 import { operatedIn, opHours } from './assetStatus';
 import { DAY, HOUR, monthKey, Period } from './utils';
-import { planStatus, critAfter } from './maint';
 
 export interface Kpis {
   from: string; to: string;
@@ -53,37 +52,25 @@ function localKpis(s: any, from: number, to: number, assetIds: string[]): Kpis {
   };
 }
 
-// Preventivas vencidas e atrasos, calculados sobre o histórico da simulação.
-// Regra igual à de "Precisa de você": passou do prazo de crítico do plano (maint.critAfter) vira crítica.
-// Conta toda OS que esteve crítica em algum momento do período (inclusive as que continuam críticas).
+// Preventivas por marco (08/12/2026): feitas no período = OS preventiva concluída ligada a um marco; atrasada = concluída
+// com km acima do km do marco. Críticas = situação atual do servidor (`s.maintStatus`), quando o período inclui hoje.
 function localOverdue(s: any, from: number, to: number, ids: string[]) {
   const now = Date.now();
   const name = (id: string) => s.assets.find((a: any) => a.id === id)?.name || id;
-  const iso = (x: number) => new Date(x).toISOString().slice(0, 10);
+  const marcoKm = new Map<string, number>((s.plans || []).flatMap((p: any) => (p.milestones || []).map((m: any) => [m.id, m.km])));
   const list: Kpis['overdue_list'] = [];
-  let planDone = 0, lateDone = 0; const delays: number[] = [];
-  for (const p of s.plans) for (const aid of p.assetIds) {
-    if (!ids.includes(aid)) continue;
-    const done = s.workOrders.filter((w: any) => w.assetId === aid && w.status === 'concluida' && w.releasedAt && w.services?.includes(p.service)).sort((a: any, b: any) => a.releasedAt - b.releasedAt);
-    done.forEach((prev: any, i: number) => {
-      const next = done[i + 1];
-      const due = p.daysInterval > 0 ? prev.releasedAt + p.daysInterval * DAY : null;
-      const dueKm = p.kmInterval > 0 && prev.odometerAt ? prev.odometerAt + p.kmInterval : null;
-      if (next && next.type === 'preventiva' && next.releasedAt >= from && next.releasedAt <= to) {
-        planDone++;
-        const lateT = due != null && next.releasedAt > due, lateK = dueKm != null && next.odometerAt > dueKm;
-        if (lateT || lateK) { lateDone++; if (lateT) delays.push((next.releasedAt - due!) / DAY); }
-      }
-      if (due == null) return;
-      const crit = due + critAfter(p).days * DAY, end = next ? next.releasedAt : now;
-      if (end > crit && crit <= to && end >= from) list.push({ number: next?.num ?? s.workOrders.find((w: any) => w.assetId === aid && w.planId === p.id && !['concluida', 'cancelada'].includes(w.status))?.num ?? 0, asset: name(aid), title: p.name, due_date: iso(due), due_km: dueKm ?? 0, since: new Date(crit).toISOString(), status: next ? 'concluida' : 'aberta' });
-    });
-    // crítica por km agora (sem data de vencimento): entra quando o período inclui hoje
-    const st = planStatus(s, p, aid);
-    if (to >= now - DAY && st.level === 'crit' && !st.critSince && !list.some((o) => o.asset === name(aid) && o.title === p.name && o.status === 'aberta'))
-      list.push({ number: st.open?.num ?? 0, asset: name(aid), title: p.name, due_date: '', due_km: st.nextKm ?? 0, since: new Date(now).toISOString(), status: 'aberta' });
+  let planDone = 0, lateDone = 0;
+  for (const w of s.workOrders) {
+    if (!ids.includes(w.assetId) || w.type !== 'preventiva' || w.status !== 'concluida' || !w.milestoneId || !w.releasedAt || w.releasedAt < from || w.releasedAt > to) continue;
+    planDone++;
+    const km = marcoKm.get(w.milestoneId);
+    if (km != null && w.odometerAt > km) lateDone++;
   }
-  return { overdue_critical: list.length, plan_done: planDone, late_done: lateDone, avg_delay_days: delays.length ? delays.reduce((a, b) => a + b, 0) / delays.length : 0, overdue_list: list.sort((a, b) => b.since.localeCompare(a.since)) };
+  if (to >= now - DAY) for (const st of s.maintStatus || []) {
+    if (!ids.includes(st.assetId) || st.level !== 'crit') continue;
+    list.push({ number: st.openNum ?? 0, asset: name(st.assetId), title: `${st.planName} · ${st.milestoneName || `${st.milestoneKm} km`}`, due_date: st.nextDate ? new Date(st.nextDate).toISOString().slice(0, 10) : '', due_km: st.milestoneKm ?? 0, since: new Date(st.critSince || now).toISOString(), status: 'aberta' });
+  }
+  return { overdue_critical: list.length, plan_done: planDone, late_done: lateDone, avg_delay_days: 0, overdue_list: list.sort((a, b) => b.since.localeCompare(a.since)) };
 }
 
 // No produto real este cálculo é do backend: fn_maintenance_kpis em docs/especificacao-sql/20261017120000_bi_manutencao.sql

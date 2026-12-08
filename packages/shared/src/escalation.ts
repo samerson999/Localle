@@ -1,9 +1,8 @@
 // Escalonamento dos alertas de manutenção por e-mail (modo sem banco: a fila é simulada, nada é enviado).
 // Destinatários por nível: Alerta, Crítico e "Crítico sem ação" (crítico há X horas sem a OS andar).
-// Lê os níveis de insights.maintNeeds, que usa a mesma regra de crítico da tela (maint.critAfter).
+// Lê os níveis de insights.maintNeeds (situação dos marcos calculada no servidor, s.maintStatus).
 // NO PRODUTO REAL isto roda no backend e uma função lê a fila e envia pelo provedor de e-mail.
 import { maintNeeds } from './insights';
-import { planStatus } from './maint';
 import { HOUR, uid } from './utils';
 
 export type EscLevel = 'alerta' | 'crit' | 'sem_acao';
@@ -33,7 +32,7 @@ export function runEscalation(s: any, now = Date.now()): { escLog: Record<string
     for (const r of to) mails.push({ id: uid('em'), ts: now, level: lv, to: r.name, email: r.email, ref: n.id, title: `[${ESC_LEVELS[lv]}] ${n.title}`, detail: n.context, assetId: n.assetId, status: 'na_fila' });
     e.sent[lv] = now; changed = true;
   };
-  for (const n of maintNeeds(s, planStatus, now)) {
+  for (const n of maintNeeds(s, now)) {
     if (n.soon) continue; // só "próxima do vencimento": ainda é Pendente, não escala
     const old = prev[n.id];
     const e: LogEntry = old && old.level === n.level ? { ...old, sent: { ...old.sent } } : { level: n.level, since: n.level === 'crit' && n.since ? Math.min(n.since, now) : now, wo: n.level === 'crit' ? woStatus(n.woId) : undefined, sent: { ...(old?.sent || {}) } };

@@ -43,13 +43,21 @@ describe('jornada, multas e combustível', () => {
 });
 
 describe('manutenção e checklist', () => {
-  it('plano e OS: status execucao ↔ em_execucao; extras da OS ficam em dados', () => {
-    const p = planoToPlan({ id: 'p', nome: 'Óleo', servico: 'oleo_motor', itens: '', gatilho: 'ambos', km_intervalo: 10000, dias_intervalo: 180, antecedencia_km: 1000, antecedencia_dias: 15, critico_dias: null, critico_km: 500, ativo: true, asset_ids: [U] });
-    expect(p.assetIds).toEqual(['lc_' + U]);
-    expect(planToPlanoBody({ ...p, critDays: '' })).toMatchObject({ kmIntervalo: 10000, criticoDias: null, criticoKm: 500, assetIds: [U] });
-    const w = osToWorkOrder({ id: 'o', numero: '1001', asset_id: U, plano_id: null, tipo: 'corretiva', titulo: 'Embreagem', descricao: null, servicos: ['embreagem'], status: 'em_execucao', nao_planejada: true, aberta_em: '2026-10-20T08:00:00.000Z', entrada_oficina_em: null, liberada_em: null, odometro: null, custo: '0.00', fornecedor: null, dados: { quotes: [{ id: 'q' }], winnerId: 'q' } });
-    expect(w).toMatchObject({ num: 1001, status: 'execucao', odometerAt: 0, quotes: [{ id: 'q' }], winnerId: 'q', items: [] });
-    expect(workOrderToOsBody(w)).toMatchObject({ assetId: U, status: 'em_execucao', naoPlanejada: true, dados: { quotes: [{ id: 'q' }], winnerId: 'q', items: [], evidences: [], comments: [] } });
+  it('plano por modelo: marcos e itens nos dois sentidos', () => {
+    const p = planoToPlan({ id: 'p', nome: 'Revisões', descricao: '', antecedencia_km: 1000, antecedencia_dias: 15, critico_dias: null, critico_km: 500, ativo: true, modelo_ids: ['m1'],
+      marcos: [{ id: 'k1', nome: '', km: 10000, meses: 6, itens: [{ item_id: 'i1', quantidade: 28, nome: 'Óleo', unidade: 'L', custo_ref: 30 }] }] });
+    expect(p).toMatchObject({ modelIds: ['m1'], milestones: [{ id: 'k1', km: 10000, months: 6, items: [{ itemId: 'i1', qty: 28, costRef: 30 }] }] });
+    expect(planToPlanoBody({ ...p, critDays: '' })).toMatchObject({ criticoDias: null, criticoKm: 500, modeloIds: ['m1'], marcos: [{ km: 10000, meses: 6, itens: [{ itemId: 'i1', quantidade: 28 }] }] });
+  });
+  it('OS: status execucao ↔ em_execucao; itens na tabela própria, extras em dados', () => {
+    const w = osToWorkOrder({ id: 'o', numero: '1001', asset_id: U, plano_id: null, marco_id: 'k1', tipo: 'corretiva', titulo: 'Embreagem', descricao: null, servicos: ['embreagem'], status: 'em_execucao', nao_planejada: true, aberta_em: '2026-10-20T08:00:00.000Z', entrada_oficina_em: null, liberada_em: null, odometro: null, custo: '0.00', fornecedor: null, dados: { quotes: [{ id: 'q' }], winnerId: 'q' },
+      itens: [{ id: 'x', item_id: 'i1', descricao: 'Óleo', quantidade: 28, custo_previsto: 840, custo_real: null, feito: false }] });
+    expect(w).toMatchObject({ num: 1001, status: 'execucao', odometerAt: 0, milestoneId: 'k1', quotes: [{ id: 'q' }], winnerId: 'q', items: [{ itemId: 'i1', label: 'Óleo', qty: 28, est: 840, real: null, done: false }] });
+    const body = workOrderToOsBody(w);
+    expect(body).toMatchObject({ assetId: U, status: 'em_execucao', naoPlanejada: true, marcoId: 'k1', odometro: null, itens: [{ itemId: 'i1', descricao: 'Óleo', quantidade: 28, custoPrevisto: 840, custoReal: null, feito: false }], dados: { quotes: [{ id: 'q' }], winnerId: 'q', evidences: [], comments: [] } });
+    expect(body.dados).not.toHaveProperty('items');
+    // OS antiga: sem itens na tabela, continua com os de `dados`
+    expect(osToWorkOrder({ ...w, id: 'o', numero: '1', asset_id: U, status: 'aberta', aberta_em: '2026-10-20T08:00:00.000Z', custo: '0', itens: [], dados: { items: [{ id: 'a', label: 'Velho' }] } }).items).toEqual([{ id: 'a', label: 'Velho' }]);
   });
   it('modelo/resposta de checklist; só motorista conhecido vira motoristaId', () => {
     expect(modeloToTemplate({ id: 't', nome: 'Diário', ativo: true, agenda: { type: 'diario' }, alvos: { groupIds: [], personIds: [] }, perguntas: [] })).toEqual({ id: 't', name: 'Diário', active: true, schedule: { type: 'diario' }, targets: { groupIds: [], personIds: [] }, questions: [] });

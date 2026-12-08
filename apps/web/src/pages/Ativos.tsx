@@ -60,6 +60,8 @@ export default function Ativos() {
 }
 
 const KM_SOURCE: Record<string, string> = { rastreador: 'Rastreador', manual: 'Lançamentos', mescla: 'Mescla', engate: 'Engates' };
+// odômetro calculado no servidor (08/12/2026): de onde veio a base que o rastreador soma
+const ORIGEM_ODOMETRO: Record<string, string> = { instalacao: 'Km da instalação + rastreador', cadastro: 'Km do cadastro + rastreador', os: 'Km da última OS + rastreador' };
 
 function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
   const s = useStoreData();
@@ -76,6 +78,8 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
   const t = q.trim().toLowerCase();
   const driver = (id: string) => s.drivers.find((d: any) => d.id === id)?.name || '';
   const tipos = tiposDoCliente((s.catalogoAtivos || CATALOGO_VAZIO).tipos);
+  // odômetro calculado no servidor; ativo sem base (nem km inicial nem OS com km) segue no cálculo antigo do navegador
+  const odometroDe = (a: any) => s.odometers?.[a.id]?.km ?? assetKm(s, a.id);
   const list = all.filter((a: any) => (!tipo || tipoDoAtivo(a) === tipo) && (!noTracker || !a.tracker) && (!docDue || docAlert(a)) && (!t || [a.name, a.plate, a.apelido, a.brand, a.model, driver(a.driverId), a.tracker?.imei].some((x) => (x || '').toLowerCase().includes(t))));
   const group = (a: any) => (a.groupIds || []).map((g: string) => s.groups.find((x: any) => x.id === g)?.name).filter(Boolean).join(' · ');
   return (
@@ -106,7 +110,7 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
           <Button variant="ghost" size="sm" onClick={() => downloadAssets(s)}><Icon name="exportar" size={16} />Exportar</Button>
         </div>
         <Table minWidth={1160} onRow={(i) => onOpen(list[i])}
-          sort={{ 1: (i) => list[i].name, 2: (i) => nomeDoTipo(list[i], tipos), 3: (i) => `${list[i].brand || ''} ${list[i].model || ''}`.trim(), 5: (i) => (list[i].meter === 'km' ? assetKm(s, list[i].id) : null) }}
+          sort={{ 1: (i) => list[i].name, 2: (i) => nomeDoTipo(list[i], tipos), 3: (i) => `${list[i].brand || ''} ${list[i].model || ''}`.trim(), 5: (i) => (list[i].meter === 'km' ? odometroDe(list[i]) : null) }}
           emptyState={all.length ? <EmptyState illustration="ilu-busca-veiculo" layout="row" title="Nenhum ativo com esses filtros" detail="Tente outra busca ou limpe os filtros." action={<Button variant="dark" size="sm" onClick={() => { setTipo(''); setNoTracker(false); setDocDue(false); setQ(''); }}>Limpar filtros</Button>} />
             : <EmptyState illustration="ilu-onboarding-frota" title="Nenhum ativo cadastrado" detail="Cadastre o primeiro ativo ou importe a sua frota por planilha." />}
           card={(i) => { const a = list[i]; const d = worstDoc(a); return (
@@ -120,9 +124,10 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
             </div>
           ); }}
           align={['left', 'left', 'left', 'left', 'left', 'right', 'left', 'left', 'left', 'left', 'left']}
-          head={['', 'Placa / nome', 'Tipo', 'Marca / modelo', 'Grupos', 'Uso atual', 'Origem do km', 'Documento', 'Vencimento', 'Rastreador', 'IMEI']}
+          head={['', 'Placa / nome', 'Tipo', 'Marca / modelo', 'Grupos', 'Odômetro', 'Origem do km', 'Documento', 'Vencimento', 'Rastreador', 'IMEI']}
           rows={list.map((a: any) => {
-            const km = a.meter === 'km' ? assetKm(s, a.id) : null;
+            const km = a.meter === 'km' ? odometroDe(a) : null;
+            const odo = s.odometers?.[a.id];
             const d = worstDoc(a);
             return [
               <AssetThumb asset={a} className="w-12 h-8" />,
@@ -130,8 +135,8 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
               <span className="text-ink-2 whitespace-nowrap">{nomeDoTipo(a, tipos)}</span>,
               <span>{a.brand} {a.model}{a.year && <span className="text-ink-2 num"> · {a.year}</span>}</span>,
               <span className="text-ink-2">{group(a) || '—'}</span>,
-              a.meter === 'horimetro' ? <Num value={s.vehicles[a.id]?.hourmeter} digits={1} unit="h" size="body" /> : km != null ? <span><Num value={km} unit="km" size="body" />{a.kmCalculated && <span className="block text-caption text-ink-2">calculado</span>}</span> : <span className="text-ink-3">—</span>,
-              <span className="text-small text-ink-2">{a.meter === 'nenhum' ? '—' : KM_SOURCE[a.kmSource] || '—'}</span>,
+              a.meter === 'horimetro' ? <Num value={s.vehicles[a.id]?.hourmeter} digits={1} unit="h" size="body" /> : km != null ? <Num value={km} unit="km" size="body" /> : <span className="text-ink-3">—</span>,
+              <span className="text-small text-ink-2">{a.meter === 'nenhum' ? '—' : odo ? ORIGEM_ODOMETRO[odo.origin] : KM_SOURCE[a.kmSource] || '—'}</span>,
               d ? <DocStatus d={d} /> : <span className="text-ink-3">—</span>,
               d ? <span className="text-small text-ink-2">{docLabel(d)}</span> : <span className="text-ink-3">—</span>,
               a.tracker ? <span className="text-small">{a.tracker.model}</span> : <span className="text-small text-ink-2">Sem rastreador</span>,

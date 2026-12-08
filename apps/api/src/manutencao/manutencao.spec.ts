@@ -1,3 +1,4 @@
+import { OdometroRepository } from '../odometro/odometro.repository';
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
@@ -14,7 +15,7 @@ describe('manutenção — planos, OS, status do plano pelo Setup e isolamento',
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const repo = new ManutencaoRepository(pool);
   const settings = new SettingsService(new SettingsRepository(pool), pool);
-  const service = new ManutencaoService(repo, settings);
+  const service = new ManutencaoService(repo, settings, new OdometroRepository(pool));
   const agora = new Date('2026-10-26T12:00:00Z');
   let clientA: string;
   let clientB: string;
@@ -53,6 +54,8 @@ describe('manutenção — planos, OS, status do plano pelo Setup e isolamento',
 
     const os = (b: Record<string, unknown>) => repo.salvarOs(clientA, parseOs({ assetId: assetA, tipo: 'preventiva', titulo: 'Óleo', servicos: ['oleo_motor'], planoId: plano.id, ...b }), null);
     expect(() => parseOs({ assetId: assetA, tipo: 'preventiva', titulo: 'x', status: 'concluida' })).toThrow(/liberadaEm/);
+    expect(() => parseOs({ assetId: assetA, tipo: 'corretiva', titulo: 'x', dados: { evidences: [{ data: 'A'.repeat(2_600_000) }] } })).toThrow(/2,5 MB/);
+    expect(parseOs({ assetId: assetA, tipo: 'corretiva', titulo: 'x', dados: { evidences: [{ data: 'A'.repeat(500_000) }] } }).dados).toHaveProperty('evidences');
     await os({ status: 'concluida', liberadaEm: new Date(agora.getTime() - 100 * DIA).toISOString(), odometro: 100_000 });
     await pool.query("insert into abastecimentos (client_id, asset_id, ts, odometro, litros, total, combustivel) values ($1, $2, $3, 105000, 100, 600, 'Diesel')", [clientA, assetA, agora]);
     st = await service.statusDoPlano(clientA, plano, assetA, agora);

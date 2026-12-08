@@ -10,7 +10,7 @@ import { StackedColumns, TipItem } from './charts';
 import { fetchKpis, Kpis } from '@localle/shared/maintKpis';
 import { brl, num, pct, fmtDT, hm, abbr, isPlate, monthKey, monthLabel } from '@localle/shared/utils';
 import { fractionWords, listPt, maintNeeds } from '@localle/shared/insights';
-import { planStatus, CRIT_DEFAULT } from '@localle/shared/maint';
+import { CRIT_DEFAULT } from '@localle/shared/maint';
 import { Grid, Stack } from '../components/ui';
 
 const rel = (a?: number | null, b?: number | null) => (a == null || b == null || !b ? null : ((a - b) / Math.abs(b)) * 100);
@@ -98,7 +98,7 @@ export function BIGestor({ A, B, a, openWos }: { A: Kpis; B?: Kpis; a: [number, 
   const maxQ = Math.max(1, ...fails.map((f) => f.qty));
   // retrato de hoje, independente do período: mesma regra do "Precisa de você"
   const s = useStoreData();
-  const critNow = useMemo(() => maintNeeds(s, planStatus).filter((n) => n.level === 'crit').length, [s.plans, s.workOrders, s.vehicles]);
+  const critNow = useMemo(() => maintNeeds(s).filter((n) => n.level === 'crit').length, [s.maintStatus, s.workOrders, s.vehicles]);
   const mobile = useIsMobile();
   const secundarios = (
     <>

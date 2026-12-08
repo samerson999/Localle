@@ -29,6 +29,7 @@ import { AbastecimentosRepository } from '../combustivel/abastecimentos.reposito
 import { CombustivelService } from '../combustivel/combustivel.service';
 import { ManutencaoRepository } from '../manutencao/manutencao.repository';
 import { ManutencaoService } from '../manutencao/manutencao.service';
+import { OdometroModule } from '../odometro/odometro.module';
 import { MultasRepository } from '../multas/multas.repository';
 import { MultasService } from '../multas/multas.service';
 import { PneusRepository } from '../pneus/pneus.repository';
@@ -73,7 +74,7 @@ const LEITURA = [
  * a gestão das chaves (`/superadmin/api-chaves`, `/superadmin/api-chaves-mestras`) é rota interna, só do superadmin.
  */
 @Module({
-  imports: [AuthGuardsModule, AuditModule, MailModule, QueueModule, AssetsModule, SettingsModule],
+  imports: [AuthGuardsModule, AuditModule, MailModule, QueueModule, AssetsModule, SettingsModule, OdometroModule],
   controllers: [...CONTROLLERS_V1, ClientesController, ApiChavesController, ApiChavesMestrasController],
   providers: [ApiChaveGuard, CacheDeChaves, LimitadorDeTaxa, ApiChavesRepository, ApiChavesService, ApiChavesMestrasRepository, ApiChavesMestrasService, ...LEITURA],
 })

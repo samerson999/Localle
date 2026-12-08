@@ -1161,14 +1161,27 @@ export async function salvarAbastecimento(f: any) {
 export async function removerAbastecimento(id: string) { await apiSend('DELETE', `/abastecimentos/${id}`); await syncAbastecimentos(); }
 
 export async function syncManutencao() {
-  const [planos, os] = await Promise.all([apiGet<any[]>('/manutencao/planos'), apiGet<any[]>('/manutencao/os')]);
-  patch(() => ({ plans: planos.map(M.planoToPlan), workOrders: os.map(M.osToWorkOrder) }));
+  const [planos, os, itens, situacao, odometros] = await Promise.all([
+    apiGet<any[]>('/manutencao/planos'), apiGet<any[]>('/manutencao/os'), apiGet<any[]>('/manutencao/itens'), apiGet<any[]>('/manutencao/situacao'), apiGet<any[]>('/odometro'),
+  ]);
+  patch(() => ({ plans: planos.map(M.planoToPlan), workOrders: os.map(M.osToWorkOrder), maintItems: itens.map(M.itemDaApi), maintStatus: situacao.map(M.situacaoDaApi), odometers: M.odometrosDaApi(odometros) }));
+}
+/** Odômetro calculado no servidor (km inicial + rastreador, acertado por OS) — listagem de Ativos. */
+export async function syncOdometros() {
+  const lista = await apiGet<any[]>('/odometro');
+  patch(() => ({ odometers: M.odometrosDaApi(lista) }));
 }
 export async function salvarPlano(p: any) {
   await apiSend(p.id ? 'PUT' : 'POST', p.id ? `/manutencao/planos/${p.id}` : '/manutencao/planos', M.planToPlanoBody(p));
   await syncManutencao();
 }
 export async function removerPlano(id: string) { await apiSend('DELETE', `/manutencao/planos/${id}`); await syncManutencao(); }
+export async function salvarItemManutencao(i: any) {
+  const r = await apiSend<any>(i.id ? 'PUT' : 'POST', i.id ? `/manutencao/itens/${i.id}` : '/manutencao/itens', M.itemParaApi(i));
+  await syncManutencao();
+  return M.itemDaApi(r);
+}
+export async function removerItemManutencao(id: string) { await apiSend('DELETE', `/manutencao/itens/${id}`); await syncManutencao(); }
 /** Devolve a OS no formato da tela (com o id/número gerados pelo backend quando é nova). */
 export async function salvarOs(w: any) {
   const salvo = await apiSend<any>(w.id ? 'PUT' : 'POST', w.id ? `/manutencao/os/${w.id}` : '/manutencao/os', M.workOrderToOsBody(w));
@@ -1176,12 +1189,11 @@ export async function salvarOs(w: any) {
   return M.osToWorkOrder(salvo);
 }
 
-/** OS preventivas que os planos pedem (generateDueOrders) nascem no backend; ativo fora do backend não tem como ter OS lá. */
-export async function gerarPreventivas(os: any[]) {
-  const reais = os.filter((o) => isRealAsset({ id: o.assetId }));
-  for (const o of reais) await apiSend('POST', '/manutencao/os', M.workOrderToOsBody({ ...o, id: undefined }));
-  if (reais.length) await syncManutencao();
-  return reais;
+/** OS preventivas dos marcos vencidos ou próximos: o servidor decide e abre (com os itens previstos do marco). */
+export async function gerarPreventivas(): Promise<number> {
+  const r = await apiSend<{ geradas: number }>('POST', '/manutencao/preventivas', {});
+  if (r.geradas) await syncManutencao();
+  return r.geradas;
 }
 
 export async function syncChecklist() {
@@ -1256,7 +1268,7 @@ export async function syncModulos() {
   const contratado = (nome: string) => !MODULO_DA_CARGA[nome] || (!!revenda.modules[MODULO_DA_CARGA[nome]] && rotaPermitida(permissoes, '', MODULO_DA_CARGA[nome]));
   const todas: [string, () => Promise<unknown>][] = [
     // operações e listas de marca/modelo antes da ficha: o ativo aponta para elas já com o id da API
-    ['motoristas', syncMotoristas], ['grupos', syncGrupos], ['cadastro', () => syncOperacoes().then(syncCatalogoAtivos).then(syncCadastroAtivos)], ['empresa', syncEmpresa], ['jornada', syncJornada], ['multas', syncMultas], ['combustível', syncAbastecimentos],
+    ['motoristas', syncMotoristas], ['grupos', syncGrupos], ['cadastro', () => syncOperacoes().then(syncCatalogoAtivos).then(syncCadastroAtivos).then(syncOdometros)], ['empresa', syncEmpresa], ['jornada', syncJornada], ['multas', syncMultas], ['combustível', syncAbastecimentos],
     ['manutenção', syncManutencao], ['checklist', syncChecklist], ['ranking', syncRanking], ['viagens', syncViagens], ['pneus', syncPneus],
   ];
   const partes = todas.filter(([nome]) => contratado(nome));

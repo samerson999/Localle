@@ -31,6 +31,7 @@ import { HealthController } from './health/health.controller';
 import { PollerModule } from './ingest/poller.module';
 import { IngestWebhookModule } from './ingest/webhook.module';
 import { ManutencaoModule } from './manutencao/manutencao.module';
+import { OdometroModule } from './odometro/odometro.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { MotoristasModule } from './motoristas/motoristas.module';
 import { NotificacoesModule } from './notificacoes/notificacoes.module';
@@ -77,6 +78,7 @@ import { ViagensModule } from './viagens/viagens.module';
     MultasModule,
     CombustivelModule,
     ManutencaoModule,
+    OdometroModule,
     ChecklistModule,
     PneusModule,
     RankingModule,

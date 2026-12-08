@@ -1,3 +1,4 @@
+import { OdometroRepository } from '../odometro/odometro.repository';
 import 'dotenv/config';
 import { NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -28,7 +29,7 @@ describe('API pública — fase 3 (isolamento e contrato)', () => {
   const manut = new ManutencaoRepository(pool);
   const pneus = new PneusRepository(pool);
   const custos = new CustosController(
-    abast, new CombustivelService(abast, settings), multas, new MultasService(multas, settings), manut, new ManutencaoService(manut, settings),
+    abast, new CombustivelService(abast, settings), multas, new MultasService(multas, settings), manut, new ManutencaoService(manut, settings, new OdometroRepository(pool)),
     new ChecklistRepository(pool), pneus, new PneusService(pneus, settings),
   );
 

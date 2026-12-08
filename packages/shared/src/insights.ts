@@ -171,25 +171,26 @@ export function findPatterns(s: any, now = Date.now()): Pattern[] {
 
 // ---------------------------------------------------------------- manutenção: precisa de você (OS em Crítico e Alerta)
 export interface MaintNeed { id: string; level: 'crit' | 'alerta'; title: string; context: string; assetId: string; woId?: string; since?: number; soon?: boolean } // soon: só próxima do vencimento (Pendente)
-export function maintNeeds(s: any, planStatus: (s: any, p: any, a: string) => any, now = Date.now()): MaintNeed[] {
+/**
+ * Preventivas em Crítico/Alerta a partir de `s.maintStatus` (situação plano × ativo calculada no servidor pelos marcos e
+ * pelo odômetro, 08/12/2026). Antes o front recalculava os planos antigos com `planStatus`.
+ */
+export function maintNeeds(s: any, now = Date.now()): MaintNeed[] {
   const out: MaintNeed[] = [];
-  for (const p of s.plans) for (const aid of p.assetIds) {
-    if (isOut(s.assets.find((a: any) => a.id === aid))) continue; // vendido/baixado sai das pendências
-    const st = planStatus(s, p, aid);
-    const name = st.asset?.name || aid;
-    // nível vem de maint.planStatus (prazo de crítico do Setup ou do plano)
-    // gatilho "ambos" (km e tempo): mostra só o lado que venceu, ou, se nenhum venceu, só o mais perto de vencer
-    // (proporcional ao próprio limiar de alerta do plano — km e dias não são comparáveis em valor absoluto)
-    const kmTxt = st.leftKm !== null ? `${st.leftKm < 0 ? 'passou ' : 'faltam '}${num(Math.abs(st.leftKm))} ${st.hours ? 'h' : 'km'}` : null;
+  for (const st of s.maintStatus || []) {
+    const asset = s.assets.find((a: any) => a.id === st.assetId);
+    if (isOut(asset)) continue; // vendido/baixado sai das pendências
+    if (st.level !== 'crit' && st.level !== 'alerta' && st.status !== 'proxima') continue;
+    const name = asset?.name || st.assetId;
+    const marco = st.milestoneName || `${num(st.milestoneKm)} km`;
+    const kmTxt = st.leftKm !== null ? `${st.leftKm < 0 ? 'passou ' : 'faltam '}${num(Math.abs(st.leftKm))} km` : null;
     const daysTxt = st.leftDays !== null ? `${st.leftDays < 0 ? `vencida há ${-st.leftDays}` : `faltam ${st.leftDays}`} dias` : null;
-    let left: string;
-    if (kmTxt && daysTxt) {
-      const kmOver = st.leftKm < 0, daysOver = st.leftDays < 0;
-      if (kmOver || daysOver) left = kmOver ? kmTxt : daysTxt; // os dois vencidos ao mesmo tempo: km tem prioridade (raro)
-      else { const kmRatio = p.advanceKm > 0 ? st.leftKm / p.advanceKm : Infinity; const daysRatio = p.advanceDays > 0 ? st.leftDays / p.advanceDays : Infinity; left = kmRatio <= daysRatio ? kmTxt : daysTxt; }
-    } else left = kmTxt || daysTxt || '';
-    if (st.level === 'crit') out.push({ id: p.id + aid, level: 'crit', title: `${p.name} · ${name}`, context: `${st.open ? `OS #${st.open.num} aberta` : 'Sem OS aberta'} · ${left}`, assetId: aid, woId: st.open?.id, since: st.critSince });
-    else if (st.level === 'alerta' || st.status === 'proxima') out.push({ id: p.id + aid, level: 'alerta', soon: st.level !== 'alerta', title: `${p.name} · ${name}`, context: `${st.open ? `OS #${st.open.num} aberta` : st.status === 'proxima' ? 'Próxima do vencimento' : 'Vencida'} · ${left}`, assetId: aid, woId: st.open?.id });
+    // km e meses: mostra o lado que venceu; se nenhum venceu, o km (é o que o odômetro acompanha)
+    const left = (st.leftDays !== null && st.leftDays < 0 && !(st.leftKm < 0) ? daysTxt : kmTxt || daysTxt) || '';
+    const os = st.openNum ? `OS #${st.openNum} aberta` : null;
+    const id = st.planId + st.assetId;
+    if (st.level === 'crit') out.push({ id, level: 'crit', title: `${st.planName} · ${marco} · ${name}`, context: `${os || 'Sem OS aberta'} · ${left}`, assetId: st.assetId, woId: st.openId || undefined, since: st.critSince });
+    else out.push({ id, level: 'alerta', soon: st.level !== 'alerta', title: `${st.planName} · ${marco} · ${name}`, context: `${os || (st.status === 'proxima' ? 'Próxima do vencimento' : 'Vencida')} · ${left}`, assetId: st.assetId, woId: st.openId || undefined });
   }
   // OS paradas aguardando orçamento ou aprovação há mais de 24 h
   for (const w of s.workOrders) {

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { OdometroRepository } from '../odometro/odometro.repository';
 import { SettingsService } from '../settings/settings.service';
 import { ManutencaoRepository, type OsRow, type PlanoRow } from './manutencao.repository';
 
@@ -34,13 +35,23 @@ export class ManutencaoService {
   constructor(
     private readonly repo: ManutencaoRepository,
     private readonly settings: SettingsService,
+    private readonly odometro: OdometroRepository,
   ) {}
+
+  /**
+   * Plano antigo (só a API pública /v1 lê): o maior entre o odômetro calculado (base + rastreador) e o maior km lançado
+   * (abastecimento/OS) — antes só os lançamentos contavam e a preventiva por km não andava sem abastecimento lançado.
+   */
+  async kmAtual(clientId: string, assetId: string): Promise<number> {
+    const [o, lancado] = await Promise.all([this.odometro.atual(clientId, [assetId]), this.repo.kmAtual(clientId, assetId)]);
+    return Math.max(o.get(assetId)?.km ?? 0, lancado);
+  }
 
   async statusDoPlano(clientId: string, plano: PlanoRow, assetId: string, agora = new Date()): Promise<StatusPlanoAtivo> {
     const [critDiasPadrao, critKmPadrao, kmAtual, ultima, aberta] = await Promise.all([
       this.settings.resolve(clientId, 'manutencao.critico_apos_dias'),
       this.settings.resolve(clientId, 'manutencao.critico_apos_km'),
-      this.repo.kmAtual(clientId, assetId),
+      this.kmAtual(clientId, assetId),
       this.repo.ultimaConcluida(clientId, assetId, plano.servico),
       this.repo.osAbertaDoPlano(clientId, assetId, plano.id),
     ]);

@@ -39,6 +39,7 @@ const GESTAO = [
     { key: 'manutencao-preventivas', label: 'Preventivas', to: '/manutencao?aba=preventivas', icon: 'calendario' },
     { key: 'manutencao-os', label: 'Ordens de serviço', to: '/manutencao?aba=os', icon: 'documento' },
     { key: 'manutencao-planos', label: 'Planos', to: '/manutencao?aba=planos', icon: 'checklist' },
+    { key: 'manutencao-itens', label: 'Peças e serviços', to: '/manutencao?aba=itens', icon: 'manutencao' },
     { key: 'manutencao-emails', label: 'Alertas e e-mails', to: '/manutencao?aba=emails', icon: 'email' },
     { key: 'manutencao-dono', label: 'BI do dono', to: '/manutencao?aba=dono', icon: 'grafico' },
     { key: 'manutencao-gestor', label: 'BI do gestor', to: '/manutencao?aba=gestor', icon: 'tendencia' },

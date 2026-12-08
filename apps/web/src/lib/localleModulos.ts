@@ -111,20 +111,43 @@ export function fuelingToAbastecimentoBody(f: any) {
 }
 
 // ---------- manutenção ----------
+// Plano por modelo (08/12/2026): ligado a modelos do catálogo de ativos, com marcos (km + meses) e itens previstos por marco.
 export function planoToPlan(p: any) {
   return {
-    id: p.id, name: p.nome, service: p.servico, items: p.itens, trigger: p.gatilho, kmInterval: p.km_intervalo, daysInterval: p.dias_intervalo,
-    advanceKm: p.antecedencia_km, advanceDays: p.antecedencia_dias, critDays: p.critico_dias, critKm: p.critico_km, active: p.ativo, assetIds: (p.asset_ids || []).map(assetIdFor),
+    id: p.id, name: p.nome, description: p.descricao || '', advanceKm: p.antecedencia_km, advanceDays: p.antecedencia_dias, critDays: p.critico_dias, critKm: p.critico_km,
+    active: p.ativo, modelIds: p.modelo_ids || [],
+    milestones: (p.marcos || []).map((m: any) => ({
+      id: m.id, name: m.nome || '', km: m.km, months: m.meses ?? null,
+      items: (m.itens || []).map((i: any) => ({ itemId: i.item_id, qty: Number(i.quantidade), name: i.nome, unit: i.unidade, costRef: Number(i.custo_ref) })),
+    })),
   };
 }
 export function planToPlanoBody(p: any) {
   const n = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
   return {
-    nome: p.name, servico: p.service, itens: p.items || '', gatilho: p.trigger, kmIntervalo: n(p.kmInterval) ?? 0, diasIntervalo: n(p.daysInterval) ?? 0,
-    antecedenciaKm: n(p.advanceKm) ?? 0, antecedenciaDias: n(p.advanceDays) ?? 0, criticoDias: n(p.critDays), criticoKm: n(p.critKm), ativo: p.active !== false,
-    assetIds: (p.assetIds || []).map(backendIdOf),
+    nome: p.name, descricao: p.description || null, antecedenciaKm: n(p.advanceKm), antecedenciaDias: n(p.advanceDays), criticoDias: n(p.critDays), criticoKm: n(p.critKm),
+    ativo: p.active !== false, modeloIds: p.modelIds || [],
+    marcos: (p.milestones || []).map((m: any) => ({ nome: m.name || null, km: Number(m.km), meses: n(m.months), itens: (m.items || []).map((i: any) => ({ itemId: i.itemId, quantidade: Number(i.qty) || 1 })) })),
   };
 }
+export function itemDaApi(i: any) {
+  return { id: i.id, code: i.codigo || '', name: i.nome, type: i.tipo, unit: i.unidade, costRef: Number(i.custo_ref), active: i.ativo };
+}
+export function itemParaApi(i: any) {
+  return { codigo: i.code || null, nome: i.name, tipo: i.type || 'peca', unidade: i.unit || 'un', custoRef: Number(i.costRef) || 0, ativo: i.active !== false };
+}
+/** Situação plano × ativo calculada no servidor (marcos × odômetro). */
+export function situacaoDaApi(x: any) {
+  return {
+    planId: x.planoId, planName: x.planoNome, assetId: asset(x.assetId), km: x.kmAtual, milestoneId: x.marcoId, milestoneName: x.marcoNome, milestoneKm: x.marcoKm,
+    leftKm: x.restaKm, nextDate: ms(x.proximoEm) ?? null, leftDays: x.restaDias, status: x.situacao, level: x.nivel, critSince: ms(x.criticoDesde), openId: x.osAbertaId, openNum: x.osAbertaNumero,
+  };
+}
+/** Odômetro calculado no servidor, por id do ativo no front. */
+export function odometrosDaApi(lista: any[]) {
+  return Object.fromEntries(lista.map((o) => [asset(o.assetId), { km: o.km, baseKm: o.baseKm, baseAt: Date.parse(o.baseEm), origin: o.origem, trackedKm: o.rodadoKm }]));
+}
+
 const OS_STATUS_API: Record<string, string> = { execucao: 'em_execucao' };
 const OS_STATUS_FRONT: Record<string, string> = { em_execucao: 'execucao' };
 export function osToWorkOrder(o: any) {
@@ -133,15 +156,19 @@ export function osToWorkOrder(o: any) {
     id: o.id, num: Number(o.numero), type: o.tipo, assetId: asset(o.asset_id), planId: o.plano_id || undefined, title: o.titulo, description: o.descricao || '',
     services: o.servicos || [], status: OS_STATUS_FRONT[o.status] || o.status, unplanned: !!o.nao_planejada, openedAt: Date.parse(o.aberta_em),
     shopInAt: ms(o.entrada_oficina_em), releasedAt: ms(o.liberada_em), odometerAt: o.odometro === null ? 0 : Number(o.odometro), cost: Number(o.custo), supplier: o.fornecedor || '',
-    quotes: [], evidences: [], comments: [], items: [], nf: { chave: '', numero: '', valor: 0, erp: 'nenhum' }, ...d,
+    quotes: [], evidences: [], comments: [], items: [], nf: { chave: '', numero: '', valor: 0, erp: 'nenhum' }, ...d, milestoneId: o.marco_id || undefined,
+    // itens na tabela própria (1794510000000); OS antiga sem itens lá continua com os de `dados`
+    ...(o.itens?.length ? { items: o.itens.map((i: any) => ({ id: i.id, itemId: i.item_id || undefined, label: i.descricao, qty: Number(i.quantidade), est: i.custo_previsto, real: i.custo_real, done: i.feito })) } : {}),
   };
 }
 export function workOrderToOsBody(w: any) {
-  const { id: _id, num: _n, type, assetId, planId, title, description, services, status, unplanned, openedAt, shopInAt, releasedAt, odometerAt, cost, supplier, ...dados } = w;
+  const { id: _id, num: _n, type, assetId, planId, milestoneId, title, description, services, status, unplanned, openedAt, shopInAt, releasedAt, odometerAt, cost, supplier, items, isNew: _novo, ...dados } = w;
   return {
     assetId: assetBody(assetId), planoId: planId || null, tipo: type, titulo: title || '(sem título)', descricao: description || null, servicos: services || [],
     status: OS_STATUS_API[status] || status || 'aberta', naoPlanejada: !!unplanned, abertaEm: iso(openedAt) || new Date().toISOString(),
-    entradaOficinaEm: iso(shopInAt), liberadaEm: iso(releasedAt), odometro: num(odometerAt), custo: Number(cost) || 0, fornecedor: supplier || null, dados,
+    entradaOficinaEm: iso(shopInAt), liberadaEm: iso(releasedAt), odometro: num(odometerAt) || null, custo: Number(cost) || 0, fornecedor: supplier || null, dados,
+    marcoId: milestoneId || null,
+    itens: (items || []).map((i: any) => ({ itemId: i.itemId || null, descricao: String(i.label || '').slice(0, 160) || 'Item', quantidade: Number(i.qty) || 1, custoPrevisto: num(i.est), custoReal: num(i.real), feito: !!i.done })),
   };
 }
 

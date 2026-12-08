@@ -2,15 +2,19 @@ import { RetiredToggle } from '../components/RetiredToggle';
 import { usePode } from '../lib/permissoes';
 import { opAssets } from '../lib/assetLifecycle';
 import { auditEntry } from '@localle/shared/audit';
-import { useEffect, useMemo, useState } from 'react';
-import { useStore, assetKm, useStoreData } from '../lib/store';
-import { gerarPreventivas, removerPlano, salvarOs, salvarPlano, useCarregando } from '../lib/localleApi';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { fileToDataURL, reduzirFoto } from '../lib/fileData';
+import { useStore, useStoreData } from '../lib/store';
+import { gerarPreventivas, salvarOs, useCarregando } from '../lib/localleApi';
+import { PreventivasMarcos } from '../components/manutencao/PreventivasMarcos';
+import { PlanosMarcos } from '../components/manutencao/PlanosMarcos';
+import { ItensCatalogo } from '../components/manutencao/ItensCatalogo';
 
 // uma geração por vez, mesmo que a tela remonte enquanto as OS ainda estão sendo criadas
 let gerandoPreventivas = false;
 import { Button, Card, Field, Input, Select, SearchSelect, Table, Check, Badge, Tabs, Modal, PageHeader, Textarea, FilePick, EmptyState, ErrorState, Skeleton, Panel, InlineInput, cx, TextButton, toast, confirmAction, Grid, Stack, FormGroup, IconButton, useUrlTab, useUrlItem, LoadingBlock, Missing, FilterSheet } from '../components/ui';
 import { useMobilePageAction } from '../components/Layout';
-import { planStatus, generateDueOrders, SERVICES, OS_STATUS, CRIT_DEFAULT } from '@localle/shared/maint';
+import { OS_STATUS } from '@localle/shared/maint';
 import { brl, fmtD, fmtDT, num, HOUR, uid, isPlate, sum } from '@localle/shared/utils';
 import { BIDono, BIGestor, useMaintKpis } from '../components/BIManut';
 import { PeriodCompare, presetValue, periodRanges, BI_PRESETS, type PeriodValue } from '../components/PeriodCompare';
@@ -24,7 +28,7 @@ import { availability, availabilityWeeks, waterfallSentence, weeksSentence, find
 
 export default function Manutencao() { return <ManutencaoLocal />; }
 
-const TABS = [{ key: 'geral', label: 'Visão geral' }, { key: 'preventivas', label: 'Preventivas' }, { key: 'os', label: 'Ordens de serviço' }, { key: 'planos', label: 'Planos' }, { key: 'emails', label: 'Alertas e e-mails' }, { key: 'dono', label: 'BI do dono' }, { key: 'gestor', label: 'BI do gestor' }];
+const TABS = [{ key: 'geral', label: 'Visão geral' }, { key: 'preventivas', label: 'Preventivas' }, { key: 'os', label: 'Ordens de serviço' }, { key: 'planos', label: 'Planos' }, { key: 'itens', label: 'Peças e serviços' }, { key: 'emails', label: 'Alertas e e-mails' }, { key: 'dono', label: 'BI do dono' }, { key: 'gestor', label: 'BI do gestor' }];
 const BI_TABS = ['geral', 'dono', 'gestor'];
 
 function ManutencaoLocal() {
@@ -36,14 +40,13 @@ function ManutencaoLocal() {
   useUrlItem('os', (id) => s.workOrders.find((w: any) => w.id === id), setOs, [s.workOrders]);
   const [period, setPeriod] = useState<PeriodValue>(() => presetValue(BI_PRESETS[2], 'anterior'));
   const [grp, setGrp] = useState('');
-  // só depois da carga da API: com a lista antiga do navegador, o plano que já tem OS aberta geraria outra
+  // depois da carga: o servidor abre as OS dos marcos vencidos ou próximos (com os itens do marco) e não repete as que já têm OS
+  const podeGerar = usePode('manutencao.editar');
   useEffect(() => {
-    if (carregando || gerandoPreventivas) return;
-    const add = generateDueOrders(useStore.getState());
-    if (!add.length) return;
+    if (carregando || gerandoPreventivas || !podeGerar || !(s.maintStatus || []).some((x: any) => x.status === 'vencida' || x.status === 'proxima')) return;
     gerandoPreventivas = true;
-    gerarPreventivas(add)
-      .then((criadas) => { if (criadas.length) useStore.getState().patch(() => auditEntry({ session: { name: 'Sistema' } }, { coll: 'workOrders', refId: '', label: 'Preventivas vencidas', action: `gerou ${criadas.length} OS preventivas automaticamente`, count: criadas.length, note: criadas.map((o: any) => o.title).join(', ') })); })
+    gerarPreventivas()
+      .then((n) => { if (n) useStore.getState().patch(() => auditEntry({ session: { name: 'Sistema' } }, { coll: 'workOrders', refId: '', label: 'Preventivas dos marcos', action: `gerou ${n} OS preventivas automaticamente`, count: n })); })
       .catch((e: any) => toast('Não foi possível gerar as OS preventivas: ' + (e.message || e), { tone: 'crit' }))
       .finally(() => { gerandoPreventivas = false; });
   }, [carregando]);
@@ -64,9 +67,10 @@ function ManutencaoLocal() {
       </div>
       {carregando ? <LoadingBlock /> : <>
       {tab === 'geral' && <VisaoGeral period={period} openOs={setOs} goTab={setTab} />}
-      {tab === 'preventivas' && <Preventivas openOs={setOs} />}
+      {tab === 'preventivas' && <PreventivasMarcos openOs={setOs} goTab={setTab} />}
       {tab === 'os' && <OsList openOs={setOs} />}
-      {tab === 'planos' && <Planos />}
+      {tab === 'planos' && <PlanosMarcos />}
+      {tab === 'itens' && <ItensCatalogo />}
       {tab === 'emails' && <Escalonamento />}
       {(tab === 'dono' || tab === 'gestor') && <BITab view={tab} period={period} grp={grp} openWos={openWos} />}
       </>}
@@ -92,8 +96,8 @@ function VisaoGeral({ period, openOs, goTab }: { period: PeriodValue; openOs: (w
   const { a, b } = periodRanges(period);
   const d = useMemo(() => {
     const cur = availability(s, a[0], a[1]), prev = b ? availability(s, b[0], b[1]) : null;
-    return { cur, prev, weeks: availabilityWeeks(s, 12), needs: maintNeeds(s, planStatus), patterns: findPatterns(s).filter((p) => p.action.to === '/manutencao' || p.label === 'Custo concentrado') };
-  }, [s.workOrders, s.plans, s.assets, JSON.stringify(period)]);
+    return { cur, prev, weeks: availabilityWeeks(s, 12), needs: maintNeeds(s), patterns: findPatterns(s).filter((p) => p.action.to === '/manutencao' || p.label === 'Custo concentrado') };
+  }, [s.workOrders, s.maintStatus, s.assets, JSON.stringify(period)]);
   const curPct = d.cur.value == null ? null : d.cur.value * 100;
   const prevPct = d.prev?.value == null ? null : d.prev.value * 100;
   const scaleMin = Math.max(0, Math.floor(Math.min(curPct ?? 100, goal * 100) - 2));
@@ -147,37 +151,6 @@ function VisaoGeral({ period, openOs, goTab }: { period: PeriodValue; openOs: (w
   );
 }
 
-// ---------------------------------------------------------------- preventivas
-const PLAN_ST: Record<string, { label: string; tone: string }> = { vencida: { label: 'Vencida', tone: 'red' }, proxima: { label: 'Próxima', tone: 'orange' }, os_aberta: { label: 'OS aberta', tone: 'tag' }, em_dia: { label: 'Em dia', tone: 'green' }, sem_historico: { label: 'Sem histórico', tone: 'gray' } };
-
-function Preventivas({ openOs }: any) {
-  const s = useStoreData();
-  const rows = s.plans.flatMap((p: any) => p.assetIds.map((aid: string) => ({ p, ...planStatus(s, p, aid) })));
-  const c = (k: string) => rows.filter((r: any) => r.status === k).length;
-  const u = (r: any) => (r.hours ? 'h' : 'km');
-  return (
-    <Stack gap="grid">
-      <Grid cols={4} equal>
-        <KpiTile label="Vencidas" value={c('vencida')} status={c('vencida') ? 'crit' : undefined} />
-        <KpiTile label="Próximas" value={c('proxima')} status={c('proxima') ? 'parado' : undefined} />
-        <KpiTile label="Com OS aberta" value={c('os_aberta')} />
-        <KpiTile label="Em dia" value={c('em_dia')} />
-      </Grid>
-      <Card title="Situação dos planos por ativo">
-        <p className="text-small text-ink-2 mb-4 max-w-[80ch]">A próxima preventiva é calculada a partir da última OS concluída com o mesmo serviço, preventiva ou corretiva. Uma corretiva que antecipa o serviço recalcula o plano.</p>
-        <Table minWidth={960} head={['Ativo', 'Plano', 'Última execução', 'Atual', 'Próxima', 'Faltam', 'Situação', '']} rows={rows.map((r: any) => [
-          <AssetName name={r.asset?.name} />, r.p.name,
-          r.last ? <span><Num value={r.lastKm || null} unit={u(r)} size="body" /> <span className="text-ink-2">· {fmtD(r.last.releasedAt)}</span>{r.recalculated && <span className="block text-caption text-ink-2">Recalculado pela OS #{r.last.num} (corretiva)</span>}</span> : '—',
-          <Num value={r.cur} unit={u(r)} size="body" />,
-          r.status === 'sem_historico' ? '—' : <span className="whitespace-nowrap">{[r.nextKm !== null && `${num(r.nextKm)} ${u(r)}`, r.nextDate && fmtD(r.nextDate)].filter(Boolean).join(' ou ')}</span>,
-          <span className={cx('num whitespace-nowrap', ((r.leftKm ?? 1) < 0 || (r.leftDays ?? 1) < 0) && 'text-loss-ink')}>{[r.leftKm !== null && `${num(r.leftKm)} ${u(r)}`, r.leftDays !== null && `${r.leftDays} dias`].filter(Boolean).join(' / ')}</span>,
-          r.status === 'vencida' ? <StatusDot kind={r.level === 'crit' ? 'crit' : 'parado'} label={r.level === 'crit' ? 'Vencida · crítica' : 'Vencida · alerta'} /> : <Badge tone={PLAN_ST[r.status].tone}>{PLAN_ST[r.status].label}</Badge>,
-          r.open ? <Button variant="link" size="sm" onClick={() => openOs(r.open)}>Abrir OS #{r.open.num}</Button> : null])} />
-      </Card>
-    </Stack>
-  );
-}
-
 // ---------------------------------------------------------------- ordens de serviço
 function OsList({ openOs }: any) {
   const wos = useStore((s) => s.workOrders);
@@ -213,8 +186,29 @@ function OsModal({ init, onClose }: any) {
   const [comment, setComment] = useState('');
   const [newItem, setNewItem] = useState('');
   const set = (k: string, v: any) => setW((cur: any) => ({ ...cur, [k]: v }));
-  // grava na API e mantém o formulário com o id/número que o backend devolveu; erro vira toast e o formulário continua
-  const save = (extra: any = {}) => { const n = { ...w, ...extra }; setW(n); salvarOs(n).then((r) => setW((cur: any) => ({ ...cur, id: r.id, num: r.num }))).catch((e: any) => toast('Não foi possível salvar a OS: ' + (e.message || e), { tone: 'crit' })); return n; };
+  // grava na API e mantém o formulário com o id/número que o backend devolveu; erro vira toast e o formulário continua.
+  // Os envios vão em fila: um segundo clique antes da resposta de uma OS nova usa o id que o primeiro gerou (antes saíam
+  // dois POST e a OS duplicava). Quem fecha o modal espera a promessa — antes fechava antes da resposta e o erro sumia.
+  const fila = useRef<Promise<any>>(Promise.resolve(null));
+  const [salvando, setSalvando] = useState(false);
+  const save = (extra: any = {}): Promise<any> => {
+    const n = { ...w, ...extra };
+    setW(n);
+    setSalvando(true);
+    const p = fila.current.then((ant) => salvarOs({ ...n, id: n.id || ant?.id, num: n.num || ant?.num }));
+    fila.current = p.catch(() => null);
+    return p.then((r) => { setW((cur: any) => ({ ...cur, id: r.id, num: r.num })); return r; })
+      .catch((e: any) => { toast('Não foi possível salvar a OS: ' + (e.message || e), { tone: 'crit' }); throw e; })
+      .finally(() => setSalvando(false));
+  };
+  const saveEFechar = (extra: any = {}) => save(extra).then(onClose, () => undefined);
+  const anexar = async (f: File) => {
+    if (!f.type.startsWith('image/') && f.size > 1024 * 1024) return toast.error('Por enquanto áudio e vídeo vão até 1 MB; para mais, anexe uma foto.', `"${f.name}" passa de 1 MB`);
+    try {
+      const data = f.type.startsWith('image/') ? await reduzirFoto(f) : await fileToDataURL(f);
+      setW((cur: any) => ({ ...cur, evidences: [...cur.evidences, { id: uid('e'), type: f.type.startsWith('image/') ? 'image/jpeg' : f.type, name: f.name, data, ts: Date.now() }] }));
+    } catch (e: any) { toast.error(e.message || 'Não foi possível ler o arquivo.', `"${f.name}"`); }
+  };
   const winner = w.quotes.find((q: any) => q.id === w.winnerId);
   const si = ['aberta', 'orcamento', 'aprovada', 'execucao', 'concluida'].indexOf(w.status);
   const user = s.session?.name || 'Gestor';
@@ -222,6 +216,21 @@ function OsModal({ init, onClose }: any) {
   const res = orderResult(w);
   const tl = orderTimeline(w);
   const items = w.items || [];
+  const catalogo = (s.maintItems || []).filter((i: any) => i.active);
+  const odo = s.odometers?.[w.assetId];
+  // marco previsto do ativo sem OS aberta: a OS nova pode cumpri-lo (vira preventiva com os itens do marco)
+  const previsto = !w.milestoneId ? (s.maintStatus || []).find((x: any) => x.assetId === w.assetId && x.milestoneId && !x.openId && x.status !== 'em_dia') : null;
+  const marcoDe = (id?: string) => { for (const p of s.plans || []) { const m = (p.milestones || []).find((x: any) => x.id === id); if (m) return { plano: p, marco: m }; } return null; };
+  const marcoAtual = marcoDe(w.milestoneId);
+  const usarMarco = (st: any) => {
+    const r = marcoDe(st.milestoneId);
+    if (!r) return;
+    setW((cur: any) => ({
+      ...cur, type: 'preventiva', unplanned: false, milestoneId: r.marco.id, title: cur.title || `${r.plano.name} · ${r.marco.name || `${num(r.marco.km)} km`}`,
+      items: [...(cur.items || []), ...r.marco.items.filter((i: any) => !(cur.items || []).some((x: any) => x.itemId === i.itemId)).map((i: any) => ({ id: uid('it'), itemId: i.itemId, label: i.name, qty: i.qty, est: Math.round(i.costRef * i.qty * 100) / 100, real: null, done: false }))],
+    }));
+  };
+  const addCatalogo = (id: string) => { const x = catalogo.find((i: any) => i.id === id); if (x) set('items', [...items, { id: uid('it'), itemId: x.id, label: x.name, qty: 1, est: x.costRef || null, real: null, done: false }]); };
   const upItem = (id: string, k: string, v: any) => set('items', items.map((x: any) => (x.id === id ? { ...x, [k]: v } : x)));
   const evItems = items.filter((i: any) => i.est != null || i.real != null).map((i: any) => ({ key: i.id, label: i.label, est: i.est || 0, real: i.real ?? (w.status === 'concluida' ? 0 : i.est || 0) }));
   const doneN = items.filter((i: any) => i.done).length;
@@ -234,12 +243,13 @@ function OsModal({ init, onClose }: any) {
 
   return (
     <Modal open onClose={onClose} title={w.id ? `OS #${w.num} · ${w.title || 'sem título'}` : 'Nova ordem de serviço'} width="max-w-6xl"
-      footer={<>{w.id && w.status !== 'cancelada' && w.status !== 'concluida' && <TextButton tone="danger" className="mr-auto" onClick={async () => { if (await confirmAction({ title: `Cancelar a OS #${w.num}?`, detail: 'A OS sai da lista em andamento. Orçamentos e comentários ficam registrados.', confirmLabel: 'Cancelar OS', cancelLabel: 'Voltar' })) { save({ status: 'cancelada' }); onClose(); } }}>Cancelar OS</TextButton>}<Button variant="ghost" onClick={onClose}>Fechar</Button><Button onClick={() => { save(); onClose(); }}>Salvar OS</Button></>}>
+      footer={<>{w.id && w.status !== 'cancelada' && w.status !== 'concluida' && <TextButton tone="danger" className="mr-auto" onClick={async () => { if (await confirmAction({ title: `Cancelar a OS #${w.num}?`, detail: 'A OS sai da lista em andamento. Orçamentos e comentários ficam registrados.', confirmLabel: 'Cancelar OS', cancelLabel: 'Voltar' })) saveEFechar({ status: 'cancelada' }); }}>Cancelar OS</TextButton>}<Button variant="ghost" onClick={onClose}>Fechar</Button><Button disabled={salvando} onClick={() => saveEFechar()}>{salvando ? 'Salvando…' : 'Salvar OS'}</Button></>}>
       {/* resultado e status */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 -mt-2">
         {asset && <AssetName name={asset.name} />}
         <span className="text-small text-ink-2">{w.type === 'corretiva' ? (w.unplanned ? 'Corretiva · pane' : 'Corretiva') : 'Preventiva'}</span>
         <Badge tone={OS_STATUS[w.status].tone}>{OS_STATUS[w.status].label}</Badge>
+        {marcoAtual && <span className="text-small text-ink-2">Marco: {marcoAtual.plano.name} · {marcoAtual.marco.name || `${num(marcoAtual.marco.km)} km`}</span>}
         {res.over != null && w.status === 'concluida' && <DeltaChip value={res.est ? (res.over / res.est) * 100 : null} unit="%" digits={0} good="down" />}
       </div>
       <p className="text-h3 font-medium -mt-2">{resultText}</p>
@@ -260,28 +270,33 @@ function OsModal({ init, onClose }: any) {
             </div>
           )}
 
+          {previsto && w.status !== 'concluida' && w.status !== 'cancelada' && (
+            <div className="rounded-ctl bg-card-2 p-card-sm flex flex-wrap items-center gap-3" role="status">
+              <span className="text-small mr-auto">Marco previsto para este ativo: <span className="font-medium">{previsto.planName} · {previsto.milestoneName || `${num(previsto.milestoneKm)} km`}</span>{previsto.leftKm != null && <span className="text-ink-2 num"> · {previsto.leftKm < 0 ? `passou ${num(-previsto.leftKm)} km` : `faltam ${num(previsto.leftKm)} km`}</span>}</span>
+              <Button size="sm" variant="ghost" onClick={() => usarMarco(previsto)}>Cumprir este marco nesta OS</Button>
+            </div>
+          )}
+
           {/* checklist de itens e serviços */}
           <section aria-label="Itens e serviços" className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-h3 font-semibold mr-auto">Itens e serviços</h3>{items.length > 0 && <span className="text-small text-ink-2 num">{doneN} de {items.length} feitos</span>}</div>
             {items.length > 0 && (
               <ul className="flex flex-col border border-line rounded-ctl overflow-hidden">
-                <li aria-hidden="true" className="grid grid-cols-[auto_1fr_7.5rem_7.5rem_auto] gap-3 px-3 py-2 bg-card-2 text-caption text-ink-2 max-md:hidden"><span className="w-[18px]" /><span>Item</span><span>Estimado (R$)</span><span>Realizado (R$)</span><span className="w-8" /></li>
+                <li aria-hidden="true" className="grid grid-cols-[auto_1fr_5rem_7.5rem_7.5rem_auto] gap-3 px-3 py-2 bg-card-2 text-caption text-ink-2 max-md:hidden"><span className="w-[18px]" /><span>Item</span><span>Qtd.</span><span>Estimado (R$)</span><span>Realizado (R$)</span><span className="w-8" /></li>
                 {items.map((it: any) => (
-                  <li key={it.id} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] md:grid-cols-[auto_1fr_7.5rem_7.5rem_auto] items-center gap-x-3 gap-y-tight px-3 py-2 border-t border-line max-md:first-of-type:border-t-0">
+                  <li key={it.id} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:grid-cols-[auto_1fr_5rem_7.5rem_7.5rem_auto] items-center gap-x-3 gap-y-tight px-3 py-2 border-t border-line max-md:first-of-type:border-t-0">
                     <Check aria-label={`${it.label} feito`} checked={!!it.done} onChange={(v) => upItem(it.id, 'done', v)} />
                     <InlineInput aria-label="Item" className={cx('text-body h-8 px-1 -mx-1 max-md:col-span-2', it.done && 'line-through text-ink-2')} value={it.label} onChange={(e) => upItem(it.id, 'label', e.target.value)} />
-                    <Input type="number" aria-label={`Estimado de ${it.label}`} placeholder="Estimado" className="h-8 text-small max-md:col-start-2" value={it.est ?? ''} onChange={(e) => upItem(it.id, 'est', e.target.value === '' ? null : +e.target.value)} />
+                    <Input type="number" aria-label={`Quantidade de ${it.label}`} placeholder="Qtd." className="h-8 text-small max-md:col-start-2" value={it.qty ?? 1} onChange={(e) => upItem(it.id, 'qty', e.target.value === '' ? 1 : +e.target.value)} />
+                    <Input type="number" aria-label={`Estimado de ${it.label}`} placeholder="Estimado" className="h-8 text-small" value={it.est ?? ''} onChange={(e) => upItem(it.id, 'est', e.target.value === '' ? null : +e.target.value)} />
                     <Input type="number" aria-label={`Realizado de ${it.label}`} placeholder="Realizado" className="h-8 text-small" value={it.real ?? ''} onChange={(e) => upItem(it.id, 'real', e.target.value === '' ? null : +e.target.value)} />
-                    <IconButton size="sm" tone="danger" aria-label={`Remover ${it.label}`} onClick={() => set('items', items.filter((x: any) => x.id !== it.id))} className="max-md:col-start-4 max-md:row-start-1"><Icon name="fechar" size={16} /></IconButton>
+                    <IconButton size="sm" tone="danger" aria-label={`Remover ${it.label}`} onClick={() => set('items', items.filter((x: any) => x.id !== it.id))} className="max-md:col-start-5 max-md:row-start-1"><Icon name="fechar" size={16} /></IconButton>
                   </li>
                 ))}
               </ul>
             )}
+            {catalogo.length > 0 && <SearchSelect aria-label="Adicionar do catálogo" placeholder="Adicionar do catálogo de peças e serviços…" value="" options={catalogo.filter((x: any) => !items.some((i: any) => i.itemId === x.id)).map((x: any) => ({ value: x.id, label: x.code ? `${x.name} · ${x.code}` : x.name }))} onChange={addCatalogo} />}
             <div className="flex gap-2"><Input value={newItem} onChange={(e) => setNewItem(e.target.value)} placeholder="Adicionar item (peça ou serviço)" onKeyDown={(e) => { if (e.key === 'Enter' && newItem.trim()) { set('items', [...items, { id: uid('it'), label: newItem.trim(), est: null, real: null, done: false }]); setNewItem(''); } }} /><Button variant="ghost" disabled={!newItem.trim()} onClick={() => { set('items', [...items, { id: uid('it'), label: newItem.trim(), est: null, real: null, done: false }]); setNewItem(''); }}>Adicionar</Button></div>
-            <div>
-              <p className="text-small text-ink-2 mb-2">Serviços executados (recalculam os planos com o mesmo serviço)</p>
-              <div className="flex flex-wrap gap-x-5 gap-y-2">{Object.entries(SERVICES).map(([k, l]) => <Check key={k} label={l} checked={w.services.includes(k)} onChange={(v) => set('services', v ? [...w.services, k] : w.services.filter((x: string) => x !== k))} />)}</div>
-            </div>
           </section>
 
           {/* orçamentos */}
@@ -325,7 +340,7 @@ function OsModal({ init, onClose }: any) {
                   <TextButton tone="danger" className="self-start text-caption" onClick={async () => { if (await confirmAction({ title: `Remover ${e.name}?`, detail: 'O arquivo sai da OS ao salvar.', confirmLabel: 'Remover' })) set('evidences', w.evidences.filter((x: any) => x.id !== e.id)); }}>Remover</TextButton>
                 </div>
               ))}
-              <FilePick multiple accept="image/*,video/*,audio/*" onFile={(d, f) => setW((cur: any) => ({ ...cur, evidences: [...cur.evidences, { id: uid('e'), type: f.type, name: f.name, data: d, ts: Date.now() }] }))} className="h-28 rounded-ctl border border-dashed border-line-strong bg-card-2 hover:bg-surface-muted text-small text-ink-2 flex flex-col items-center justify-center gap-1"><Icon name="camera" size={20} className="text-ink-3" />Foto, áudio ou vídeo curto</FilePick>
+              <FilePick multiple raw maxMB={20} accept="image/*,video/*,audio/*" onFile={(_d, f) => anexar(f)} className="h-28 rounded-ctl border border-dashed border-line-strong bg-card-2 hover:bg-surface-muted text-small text-ink-2 flex flex-col items-center justify-center gap-1"><Icon name="camera" size={20} className="text-ink-3" />Foto, áudio ou vídeo curto</FilePick>
             </div>
           </section>
           <section aria-label="Comentários" className="flex flex-col gap-2">
@@ -343,7 +358,9 @@ function OsModal({ init, onClose }: any) {
               <Field label="Tipo"><Select value={w.type} onChange={(e) => set('type', e.target.value)} options={[{ value: 'corretiva', label: 'Corretiva' }, { value: 'preventiva', label: 'Preventiva' }]} /></Field>
               <Field label="Ativo"><SearchSelect value={w.assetId} onChange={(v) => set('assetId', v)} options={opAssets(s).map((a: any) => ({ value: a.id, label: a.name }))} /></Field>
             </div>
-            <Field label={asset?.meter === 'horimetro' ? 'Horímetro na OS' : 'Km na OS'} hint={`Atual: ${num(asset?.meter === 'horimetro' ? s.vehicles[w.assetId]?.hourmeter : assetKm(s, w.assetId))}`}><Input type="number" value={w.odometerAt || ''} onChange={(e) => set('odometerAt', +e.target.value)} /></Field>
+            <Field label={asset?.meter === 'horimetro' ? 'Horímetro na OS' : 'Km na OS'} hint={asset?.meter === 'horimetro' ? `Atual: ${num(s.vehicles[w.assetId]?.hourmeter)}` : odo ? `Odômetro calculado: ${num(odo.km)} km. O km informado aqui acerta o odômetro.` : 'Sem odômetro calculado: o km informado aqui vira a base do odômetro.'}>
+              <div className="flex gap-2"><Input type="number" value={w.odometerAt || ''} onChange={(e) => set('odometerAt', +e.target.value)} />{odo && !w.odometerAt && <Button size="sm" variant="ghost" onClick={() => set('odometerAt', Math.round(odo.km))}>Usar</Button>}</div>
+            </Field>
             {w.type === 'corretiva' && <Check label="Pane não planejada" checked={w.unplanned} onChange={(v) => set('unplanned', v)} />}
             <Field label="Título"><Input value={w.title} onChange={(e) => set('title', e.target.value)} placeholder="Ex.: Troca de embreagem" /></Field>
             <Field label="Descrição"><Textarea rows={2} value={w.description || ''} onChange={(e) => set('description', e.target.value)} /></Field>
@@ -352,7 +369,7 @@ function OsModal({ init, onClose }: any) {
             <h3 className="text-h3 font-semibold">Andamento</h3>
             <Field label="Entrada na oficina"><Input type="datetime-local" value={w.shopInAt ? new Date(w.shopInAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''} onChange={(e) => set('shopInAt', new Date(e.target.value).getTime())} /></Field>
             {w.status === 'aprovada' && <Button variant="ghost" onClick={() => save({ status: 'execucao', shopInAt: w.shopInAt || Date.now() })}>Iniciar execução</Button>}
-            {['execucao', 'aprovada', 'aberta', 'orcamento'].includes(w.status) && w.id && <Button onClick={() => { if (w.services.length && !w.odometerAt) return toast.error('Informe o km da OS para recalcular os planos.', 'Falta o km da OS'); const realSum = sum(items.map((i: any) => i.real || 0)); save({ status: 'concluida', releasedAt: Date.now(), shopInAt: w.shopInAt || w.openedAt, cost: w.cost || realSum || winner?.value || w.nf.valor || 0, items: items.map((i: any) => ({ ...i, done: true })) }); }}>Concluir e liberar veículo</Button>}
+            {['execucao', 'aprovada', 'aberta', 'orcamento'].includes(w.status) && w.id && <Button onClick={() => { if (w.milestoneId && !w.odometerAt) return toast.error('Informe o km do painel na conclusão: ele fecha o marco e acerta o odômetro.', 'Falta o km da OS'); const realSum = sum(items.map((i: any) => i.real || 0)); save({ status: 'concluida', releasedAt: Date.now(), shopInAt: w.shopInAt || w.openedAt, cost: w.cost || realSum || winner?.value || w.nf.valor || 0, items: items.map((i: any) => ({ ...i, done: true })) }); }}>Concluir e liberar veículo</Button>}
             {!w.releasedAt && w.shopInAt && <StatusDot kind="parado" label={<>Indisponível há <span className="num">{num((Date.now() - w.shopInAt) / HOUR, 0)} h</span></>} />}
             <Field label="Custo final (R$)"><Input type="number" value={w.cost || ''} onChange={(e) => set('cost', +e.target.value)} /></Field>
           </Panel>
@@ -369,42 +386,6 @@ function OsModal({ init, onClose }: any) {
         </aside>
       </div>
     </Modal>
-  );
-}
-
-// ---------------------------------------------------------------- planos
-// prazo de crítico: exceção do plano ou padrão da empresa (parâmetro do Setup)
-const critCell = (x: any) => { const has = (v: any) => v != null && v !== ''; const own = has(x.critDays) || has(x.critKm); const d = has(x.critDays) ? +x.critDays : CRIT_DEFAULT.days, k = has(x.critKm) ? +x.critKm : CRIT_DEFAULT.km; return <span className={own ? '' : 'text-ink-3'}>{[x.trigger !== 'km' && `${d} dias`, x.trigger !== 'tempo' && `${num(k)} km`].filter(Boolean).join(' / ')}{!own && ' · padrão'}</span>; };
-function Planos() {
-  const plans = useStore((s) => s.plans);
-  const assets = useStore((s) => opAssets(s));
-  const { upsert, remove } = useStore.getState();
-  const [p, setP] = useState<any>(null);
-  return (
-    <>
-      <Card title="Planos de manutenção preventiva" actions={<Button variant="ghost" onClick={() => setP({ name: '', service: 'oleo_motor', items: '', trigger: 'ambos', kmInterval: 10000, daysInterval: 180, advanceKm: 1000, advanceDays: 15, assetIds: [] })}><Icon name="mais" size={16} />Novo plano</Button>}>
-        <Table onRow={(i) => setP({ ...plans[i] })} head={['Plano', 'Serviço', 'Gatilho', 'Intervalo', 'Antecedência', 'Crítico após', 'Ativos', '']} rows={plans.map((x: any) => [<span className="font-medium">{x.name}</span>, SERVICES[x.service], { km: 'Quilometragem', tempo: 'Tempo', ambos: 'Km + tempo (o que vencer primeiro)' }[x.trigger as 'km'], [x.trigger !== 'tempo' && `${num(x.kmInterval)} km/h`, x.trigger !== 'km' && `${x.daysInterval} dias`].filter(Boolean).join(' ou '), [x.advanceKm && `${num(x.advanceKm)} km`, x.advanceDays && `${x.advanceDays} dias`].filter(Boolean).join(' / ') || '—', critCell(x), <span className="num">{x.assetIds.length}</span>, <TextButton tone="danger" onClick={async (e) => { e.stopPropagation(); if (await confirmAction({ title: `Excluir o plano "${x.name}"?`, detail: 'Os ativos deixam de ter revisões previstas por este plano. As OS já abertas continuam.' })) { try { await removerPlano(x.id); toast('Plano excluído.'); } catch (e: any) { toast('Não foi possível excluir: ' + (e.message || e), { tone: 'crit' }); } } }}>Excluir</TextButton>])} />
-      </Card>
-      <Modal open={!!p} onClose={() => setP(null)} title={p?.id ? 'Editar plano' : 'Novo plano'} width="max-w-3xl" footer={<><Button variant="ghost" onClick={() => setP(null)}>Cancelar</Button><Button disabled={!p?.name} onClick={async () => { try { await salvarPlano({ ...p, kmInterval: +p.kmInterval, daysInterval: +p.daysInterval, advanceKm: +p.advanceKm, advanceDays: +p.advanceDays, critDays: p.critDays === '' || p.critDays == null ? null : +p.critDays, critKm: p.critKm === '' || p.critKm == null ? null : +p.critKm }); toast(p.id ? 'Plano atualizado.' : 'Plano criado.'); setP(null); } catch (e: any) { toast('Não foi possível salvar: ' + (e.message || e), { tone: 'crit' }); } }}>Salvar plano</Button></>}>
-        {p && <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-field"><Field label="Nome"><Input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></Field><Field label="Serviço"><Select value={p.service} onChange={(e) => setP({ ...p, service: e.target.value })} options={Object.entries(SERVICES).map(([k, l]) => ({ value: k, label: l }))} /></Field></div>
-          <Field label="Gatilho"><Select value={p.trigger} onChange={(e) => setP({ ...p, trigger: e.target.value })} options={[{ value: 'km', label: 'Quilometragem / horímetro rodado' }, { value: 'tempo', label: 'Tempo desde a última manutenção' }, { value: 'ambos', label: 'Km + tempo — o que vencer primeiro' }]} /></Field>
-          <FormGroup cols={4}>
-            {p.trigger !== 'tempo' && <Field label="A cada (km ou h)"><Input type="number" value={p.kmInterval} onChange={(e) => setP({ ...p, kmInterval: e.target.value })} /></Field>}
-            {p.trigger !== 'km' && <Field label="A cada (dias)"><Input type="number" value={p.daysInterval} onChange={(e) => setP({ ...p, daysInterval: e.target.value })} /></Field>}
-            {p.trigger !== 'tempo' && <Field label="Abrir OS antes (km/h)"><Input type="number" value={p.advanceKm} onChange={(e) => setP({ ...p, advanceKm: e.target.value })} /></Field>}
-            {p.trigger !== 'km' && <Field label="Abrir OS antes (dias)"><Input type="number" value={p.advanceDays} onChange={(e) => setP({ ...p, advanceDays: e.target.value })} /></Field>}
-          </FormGroup>
-          <FormGroup cols={4}>
-            {p.trigger !== 'km' && <Field label="Crítico após (dias)" hint={`Vazio: padrão da empresa (${CRIT_DEFAULT.days} dias)`}><Input type="number" placeholder={String(CRIT_DEFAULT.days)} value={p.critDays ?? ''} onChange={(e) => setP({ ...p, critDays: e.target.value })} /></Field>}
-            {p.trigger !== 'tempo' && <Field label="Crítico após (km/h)" hint={`Vazio: padrão da empresa (${num(CRIT_DEFAULT.km)} km)`}><Input type="number" placeholder={String(CRIT_DEFAULT.km)} value={p.critKm ?? ''} onChange={(e) => setP({ ...p, critKm: e.target.value })} /></Field>}
-          </FormGroup>
-          <Field label="Itens do plano" hint="Separados por vírgula; viram o checklist das OS geradas pelo plano."><Textarea rows={2} value={p.items} onChange={(e) => setP({ ...p, items: e.target.value })} /></Field>
-          <p className="text-small font-medium text-ink-2">Aplicar aos ativos</p>
-          <div className="flex flex-wrap gap-x-grid gap-y-tight">{assets.map((a: any) => <Check key={a.id} label={a.name} checked={p.assetIds.includes(a.id)} onChange={(v) => setP({ ...p, assetIds: v ? [...p.assetIds, a.id] : p.assetIds.filter((x: string) => x !== a.id) })} />)}</div>
-        </>}
-      </Modal>
-    </>
   );
 }
 

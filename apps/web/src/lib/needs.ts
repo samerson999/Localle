@@ -4,7 +4,6 @@
 import { opAssets, isOut } from '@localle/shared/assetStatus';
 import { useMemo } from 'react';
 import { useStoreData } from './store';
-import { planStatus } from '@localle/shared/maint';
 import { tireStats } from '@localle/shared/pneus';
 import { useCriticalMap, type CritReason } from './critical';
 import type { IconName } from '../components/icons';
@@ -35,7 +34,7 @@ export function useNeedsYou(): NeedItem[] {
   const rest = useMemo((): NeedItem[] => {
     const out: NeedItem[] = [];
     // manutenção: só o nível Crítico (mesma regra da tela de Manutenção, lib/insights.maintNeeds)
-    if (s.revenda.modules.manutencao) for (const n of maintNeeds(s, planStatus)) if (n.level === 'crit') out.push({ id: n.id, kind: 'os', title: n.title, detail: n.context, since: n.since, to: n.woId ? `/manutencao?os=${n.woId}` : '/manutencao?aba=preventivas' });
+    if (s.revenda.modules.manutencao) for (const n of maintNeeds(s)) if (n.level === 'crit') out.push({ id: n.id, kind: 'os', title: n.title, detail: n.context, since: n.since, to: n.woId ? `/manutencao?os=${n.woId}` : '/manutencao?aba=preventivas' });
     if (s.revenda.modules.pneus) for (const t of s.tires || []) if (t.status === 'montado' && !isOut(s.assets.find((a: any) => a.id === t.assetId)) && tireStats(s, t).level === 'ilegal') out.push({ id: t.id, kind: 'pneu', title: `Pneu ${t.fireNumber} abaixo do mínimo legal`, detail: s.assets.find((a: any) => a.id === t.assetId)?.name, to: `/pneus?pneu=${t.id}` });
     // multas: indicação do condutor nos últimos dias do prazo (FINE_PARAMS.indicationCriticalDays)
     if (s.revenda.modules.multas) for (const f of s.fines || []) if (indicationState(f) === 'critica') out.push({ id: 'mu' + f.id, kind: 'multa', title: `Indicar condutor · ${s.assets.find((a: any) => a.id === f.assetId)?.name || ''}`, detail: `Prazo até ${new Date(indicationDue(f)).toLocaleDateString('pt-BR')}${notifiedEstimated(f) ? ' (estimado)' : ''} · auto ${f.auto}`, to: `/multas?multa=${f.id}` });
@@ -44,7 +43,7 @@ export function useNeedsYou(): NeedItem[] {
     // motoristas: CNH e exame toxicológico (C, D, E) vencidos ou nos últimos dias
     if (s.revenda.modules.ativos) for (const m of s.drivers) for (const [k, label, fem] of [['cnhDue', 'CNH', true], ['toxDue', 'Exame toxicológico', false]] as const) { if (!m[k] || (k === 'toxDue' && !/^[CDE]/.test(m.cnhCat))) continue; const d = { due: m[k] }, st = docState(d, Date.now(), DRIVER_DOC_PARAMS); if (st === 'vencido' || st === 'critico') out.push({ id: `dr${k}${m.id}`, kind: 'documento', title: `${label} ${st === 'vencido' ? (fem ? 'vencida' : 'vencido') : 'vencendo'} · ${m.name}`, detail: docWhen(d), to: '/ativos?aba=motoristas' }); }
     return out;
-  }, [s.plans, s.workOrders, s.tires, s.vehicles, s.fines, s.assets, s.drivers]);
+  }, [s.maintStatus, s.workOrders, s.tires, s.vehicles, s.fines, s.assets, s.drivers]);
   return useMemo(() => [...vehicles, ...rest], [vehicles, rest]);
 }
 
