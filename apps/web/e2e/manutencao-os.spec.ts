@@ -114,7 +114,9 @@ test.describe('manutenção — plano por marcos', () => {
     await page.getByRole('button', { name: 'Novo plano' }).click();
     modal = page.getByRole('dialog');
     await modal.getByLabel('Nome', { exact: true }).fill(`E2E Plano ${n}`);
+    await modal.getByLabel('Buscar modelo').fill(`Modelo ${n}`);
     await modal.getByText(`E2E Marca ${n} Modelo ${n}`).click();
+    await expect(modal.getByRole('list', { name: 'Modelos escolhidos' })).toContainText(`Modelo ${n}`);
     const busca = modal.getByRole('combobox', { name: 'Adicionar item ao marco de 10.000 km' });
     await busca.scrollIntoViewIfNeeded(); // no mobile o campo fica abaixo do rodapé fixo do modal
     await busca.fill(`E2E Item ${n}`);

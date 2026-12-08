@@ -5,6 +5,7 @@ import { removerPlano, salvarPlano } from '../../lib/localleApi';
 import { usePode } from '../../lib/permissoes';
 import { useStore } from '../../lib/store';
 import { Icon } from '../icons';
+import { SeletorModelos } from './SeletorModelos';
 import { Badge, Button, Card, Check, EmptyState, Field, FormGroup, IconButton, Input, Modal, SearchSelect, Table, TextButton, Textarea, confirmAction, toast } from '../ui';
 
 const novoPlano = () => ({ name: '', description: '', advanceKm: 1000, advanceDays: 15, critKm: '', critDays: '', active: true, modelIds: [] as string[], milestones: [{ id: uid('mc'), name: '', km: 10000, months: '', items: [] as any[] }] });
@@ -81,7 +82,7 @@ function PlanoModal({ plano, modelos, ativosDe, onClose }: { plano: any; modelos
         <h3 className="text-h3 font-semibold">Modelos de veículo</h3>
         <p className="text-small text-ink-2">Os ativos desses modelos seguem o plano ({ativosDe(p.modelIds)} hoje). Modelos e os veículos de cada um se cadastram em Ativos › Modelos.</p>
         {modelos.length ? (
-          <div className="flex flex-wrap gap-x-grid gap-y-tight">{modelos.map((m: any) => <Check key={m.id} label={m.label} checked={p.modelIds.includes(m.id)} onChange={(v) => up('modelIds', v ? [...p.modelIds, m.id] : p.modelIds.filter((x: string) => x !== m.id))} />)}</div>
+          <SeletorModelos modelos={modelos} value={p.modelIds} onChange={(ids) => up('modelIds', ids)} veiculosDe={(id) => ativosDe([id])} />
         ) : <p className="text-small text-ink-3">Nenhum modelo cadastrado ainda: cadastre em Ativos › Modelos.</p>}
       </section>
 
