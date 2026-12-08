@@ -79,10 +79,10 @@ function PlanoModal({ plano, modelos, ativosDe, onClose }: { plano: any; modelos
 
       <section aria-label="Modelos do plano" className="flex flex-col gap-2">
         <h3 className="text-h3 font-semibold">Modelos de veículo</h3>
-        <p className="text-small text-ink-2">Os ativos desses modelos seguem o plano ({ativosDe(p.modelIds)} hoje). O modelo de cada ativo é o da ficha, em Ativos.</p>
+        <p className="text-small text-ink-2">Os ativos desses modelos seguem o plano ({ativosDe(p.modelIds)} hoje). Modelos e os veículos de cada um se cadastram em Ativos › Modelos.</p>
         {modelos.length ? (
           <div className="flex flex-wrap gap-x-grid gap-y-tight">{modelos.map((m: any) => <Check key={m.id} label={m.label} checked={p.modelIds.includes(m.id)} onChange={(v) => up('modelIds', v ? [...p.modelIds, m.id] : p.modelIds.filter((x: string) => x !== m.id))} />)}</div>
-        ) : <p className="text-small text-ink-3">Nenhum modelo cadastrado ainda: cadastre marca e modelo na ficha dos ativos.</p>}
+        ) : <p className="text-small text-ink-3">Nenhum modelo cadastrado ainda: cadastre em Ativos › Modelos.</p>}
       </section>
 
       <section aria-label="Marcos do plano" className="flex flex-col gap-3">

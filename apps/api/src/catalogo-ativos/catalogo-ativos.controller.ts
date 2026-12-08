@@ -1,5 +1,7 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { ClientId } from '../clients/client-id.decorator';
+import { listaUuids } from '../common/validar';
+import { AtivosVisiveis } from '../escopo/ativos-visiveis.decorator';
 import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermission } from '../permissions/require-permission.decorator';
 import { parseNomeMarca, parseNomeModelo, parseNovoModelo, parseTipo } from './catalogo-ativos.dto';
@@ -56,6 +58,23 @@ export class CatalogoAtivosController {
     const r = await this.repo.renomearModelo(clientId, id, parseNomeModelo(body));
     if (!r) throw new NotFoundException('Modelo não encontrado');
     return semRepetido(r, 'um modelo dessa marca');
+  }
+
+  @Delete('modelos/:id')
+  @RequirePermission('ativos.editar')
+  @HttpCode(204)
+  async removerModelo(@ClientId() clientId: string, @Param('id', ParseUUIDPipe) id: string) {
+    const r = await this.repo.removerModelo(clientId, id);
+    if (r === 'em_uso') throw new ConflictException('Há veículos neste modelo. Tire os veículos do modelo antes de excluir.');
+    if (!r) throw new NotFoundException('Modelo não encontrado');
+  }
+
+  /** Veículos ligados ao modelo (a lista inteira: quem sai fica sem modelo). */
+  @Put('modelos/:id/ativos')
+  @RequirePermission('ativos.editar')
+  async definirAtivos(@ClientId() clientId: string, @AtivosVisiveis() visiveis: ReadonlySet<string> | null, @Param('id', ParseUUIDPipe) id: string, @Body() body: { assetIds?: unknown }) {
+    if (!(await this.repo.definirAtivosDoModelo(clientId, id, listaUuids(body?.assetIds, 'assetIds', 5000), visiveis))) throw new NotFoundException('Modelo não encontrado');
+    return { ok: true };
   }
 
   @Post('tipos')

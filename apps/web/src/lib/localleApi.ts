@@ -1088,6 +1088,15 @@ export async function renomearNoCatalogo(lista: 'marcas' | 'modelos', id: string
   await syncCatalogoAtivos();
   await syncCadastroAtivos();
 }
+/** Cadastro de modelos: exclui (a API recusa com veículo ligado) e define os veículos do modelo. */
+export async function removerModeloVeiculo(id: string) {
+  await apiSend('DELETE', `/catalogo-ativos/modelos/${id}`);
+  await syncCatalogoAtivos();
+}
+export async function definirVeiculosDoModelo(id: string, assetIds: string[]) {
+  await apiSend('PUT', `/catalogo-ativos/modelos/${id}/ativos`, { assetIds: assetIds.filter((a) => isRealAsset({ id: a })).map(backendIdOf) });
+  await syncCadastroAtivos();
+}
 export async function salvarTipoAtivo(t: { id?: string; nome: string; base: string; padrao?: string | null; icone?: string | null }) {
   await apiSend(t.id ? 'PUT' : 'POST', t.id ? `/catalogo-ativos/tipos/${t.id}` : '/catalogo-ativos/tipos', { nome: t.nome, base: t.base, padrao: t.padrao || null, icone: t.icone || null });
   await syncCatalogoAtivos();

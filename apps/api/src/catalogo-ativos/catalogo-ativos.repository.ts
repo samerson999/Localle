@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../db/pg-pool.provider';
+import { withTransaction } from '../db/with-transaction';
 import { isPgError, PG_FOREIGN_KEY_VIOLATION, UNIQUE, violouUnique } from '../db/pg-errors';
 import type { TipoInput } from './catalogo-ativos.dto';
 
@@ -79,6 +80,33 @@ export class CatalogoAtivosRepository {
         [clientId, id, nome],
       )).rows[0]);
     }
+  }
+
+  /** Modelo com veículo ligado não sai: devolve 'em_uso' para a tela pedir que troque o modelo dos veículos antes. */
+  async removerModelo(clientId: string, id: string): Promise<boolean | 'em_uso'> {
+    const uso = await this.pool.query('select 1 from assets where client_id = $1 and modelo_id = $2 limit 1', [clientId, id]);
+    if ((uso.rowCount ?? 0) > 0) return 'em_uso';
+    const { rowCount } = await this.pool.query('delete from ativo_modelos where client_id = $1 and id = $2', [clientId, id]);
+    return (rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Veículos do modelo (cadastro de modelos, 08/12/2026): quem está na lista passa a apontar para o modelo, quem apontava e
+   * saiu da lista fica sem modelo. Só ativos do cliente e, para usuário com escopo, só os que ele vê (`visiveis`).
+   */
+  async definirAtivosDoModelo(clientId: string, id: string, assetIds: string[], visiveis: ReadonlySet<string> | null): Promise<boolean> {
+    const lista = visiveis ? assetIds.filter((a) => visiveis.has(a)) : assetIds;
+    const escopo = visiveis ? [...visiveis] : null;
+    return withTransaction(this.pool, async (tx) => {
+      const m = await tx.query('select 1 from ativo_modelos where client_id = $1 and id = $2', [clientId, id]);
+      if (m.rowCount === 0) return false;
+      await tx.query(
+        `update assets set modelo_id = null where client_id = $1 and modelo_id = $2 and not (id = any($3::uuid[])) and ($4::uuid[] is null or id = any($4::uuid[]))`,
+        [clientId, id, lista, escopo],
+      );
+      await tx.query('update assets set modelo_id = $2 where client_id = $1 and id = any($3::uuid[])', [clientId, id, lista]);
+      return true;
+    });
   }
 
   async criarTipo(clientId: string, t: TipoInput): Promise<Tipo | Repetido | 'padrao_repetido'> {

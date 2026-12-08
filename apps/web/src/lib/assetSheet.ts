@@ -1,7 +1,7 @@
 import { CATEGORIES, categoryOf } from '../components/assetArt';
 import { useStore } from './store';
 import { setDriver } from './driverLinks';
-import { atualizarIdentificacaoAtivo, criarAtivo, criarMarca, criarModelo, definirGruposEmLote, definirMotoristaDoAtivo, isRealAsset, salvarFichaAtivo, salvarGrupo, salvarOperacao } from './localleApi';
+import { atualizarIdentificacaoAtivo, criarAtivo, definirGruposEmLote, definirMotoristaDoAtivo, isRealAsset, salvarFichaAtivo, salvarGrupo, salvarOperacao } from './localleApi';
 import { CATALOGO_VAZIO, aplicarTipo, chaveCatalogo, mesmoNome, nomeDoTipo, parecidos, tiposDoCliente, type CatalogoAtivos, type OpcaoTipo } from './catalogoAtivos';
 import { lifeOf, setLifecycle } from './assetLifecycle';
 import { PNG_ICON_SUGGESTION } from './pngIcons';
@@ -240,36 +240,27 @@ export function escolherNaLinha(plan: ImportPlan, row: number, campo: '_marca' |
   return { ...plan, lines: plan.lines.map((l) => (l.row !== row || !l.data?.[campo] ? l : { ...l, data: { ...l.data, [campo]: { ...l.data[campo], id: id || undefined } } })) };
 }
 
-// grava as linhas válidas; grupos, operações, marcas e modelos novos são criados antes (na API, um por nome).
+// grava as linhas válidas; grupos e operações novos são criados antes (na API, um por nome). Marca/modelo só ligam ao cadastro.
 // Devolve [criados, atualizados]. Grupos são gravados no fim, uma vez por grupo alterado (não uma por ativo).
 export async function applyImport(plan: ImportPlan, blank: (kind?: string) => any): Promise<[number, number]> {
   const s = useStore.getState();
   for (const name of plan.newGroups) await salvarGrupo({ name });
   for (const name of plan.newOperations) await salvarOperacao({ name });
   const { groups, operations: ops } = useStore.getState() as any;
-  // marca/modelo novos: um cadastro por nome, mesmo que apareça em cem linhas (a API devolve o existente se já houver)
-  const marcas = new Map<string, { id: string; nome: string }>(), modelos = new Map<string, { id: string; nome: string }>();
-  const marcaDa = async (m: ItemDaLista) => {
-    if (m.id) return { id: m.id, nome: catalogoDe(useStore.getState()).marcas.find((x) => x.id === m.id)?.nome || m.nome };
-    const k = chaveCatalogo(m.nome);
-    if (!marcas.has(k)) marcas.set(k, await criarMarca(m.nome));
-    return marcas.get(k)!;
-  };
-  const modeloDo = async (marcaId: string, m: ItemDaLista) => {
-    if (m.id) return { id: m.id, nome: catalogoDe(useStore.getState()).modelos.find((x) => x.id === m.id)?.nome || m.nome };
-    const k = marcaId + '|' + chaveCatalogo(m.nome);
-    if (!modelos.has(k)) modelos.set(k, await criarModelo(marcaId, m.nome));
-    return modelos.get(k)!;
-  };
+  // marca/modelo: só liga ao que já está no cadastro de modelos (Ativos › Modelos); nome sem cadastro fica como texto na ficha
+  const marcaDa = (m: ItemDaLista) => (m.id ? { id: m.id, nome: catalogoDe(useStore.getState()).marcas.find((x) => x.id === m.id)?.nome || m.nome } : null);
+  const modeloDo = (m: ItemDaLista) => (m.id ? { id: m.id, nome: catalogoDe(useStore.getState()).modelos.find((x) => x.id === m.id)?.nome || m.nome } : null);
   let c = 0, u = 0;
   const gruposNaApi: Record<string, string[]> = {};
   for (const l of plan.lines) {
     if (l.action === 'erro') continue;
     const { _groups, _op, _marca, _modelo, _situacao, driverId, ...d } = l.data;
     if (_marca) {
-      const mc = await marcaDa(_marca);
-      d.brand = mc.nome;
-      if (_modelo) { const mo = await modeloDo(mc.id, _modelo); d.model = mo.nome; d.modeloId = mo.id; }
+      const mc = marcaDa(_marca);
+      d.brand = mc?.nome || _marca.nome;
+      const mo = mc && _modelo ? modeloDo(_modelo) : null;
+      if (_modelo) d.model = mo?.nome || _modelo.nome;
+      if (mo) d.modeloId = mo.id;
     }
     const groupIds = _groups.map((g: string) => groups.find((x: any) => fold(x.name) === fold(g))?.id).filter(Boolean);
     const operationId = _op ? ops.find((x: any) => fold(x.name) === fold(_op))?.id : undefined;

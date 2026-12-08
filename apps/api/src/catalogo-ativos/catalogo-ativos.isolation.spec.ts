@@ -97,4 +97,26 @@ describe('catálogo de ativos (marcas, modelos, tipos)', () => {
     expect(await repo.atualizarTipo(clientB, trator.id, { nome: 'Invadido', base: 'veiculo', padrao: null, icone: null })).toBeNull();
     expect((await repo.listar(clientA)).tipos.find((t) => t.id === trator.id)?.nome).toBe('Trator de esteira');
   });
+
+  it('cadastro de modelos: veículos ligados pelo modelo, escopo do usuário, outro cliente e exclusão com veículo', async () => {
+    const marca = (await repo.criarMarca(clientA, `Scania ${randomUUID().slice(0, 4)}`)) as Marca;
+    const r450 = (await repo.criarModelo(clientA, marca.id, 'R450')) as Modelo;
+    const v1 = await assets.insert(clientA, { plate: 'MOD1A11' });
+    const v2 = await assets.insert(clientA, { plate: 'MOD1A12' });
+    const vB = await assets.insert(clientB, { plate: 'MOD1B11' });
+    const modeloDe = async (id: string) => (await pool.query('select modelo_id from assets where id = $1', [id])).rows[0].modelo_id;
+
+    expect(await repo.definirAtivosDoModelo(clientA, r450.id, [v1.id, v2.id, vB.id], null)).toBe(true);
+    expect([await modeloDe(v1.id), await modeloDe(v2.id), await modeloDe(vB.id)]).toEqual([r450.id, r450.id, null]);
+    // usuário que só vê o v1: tirar tudo só mexe no v1
+    await repo.definirAtivosDoModelo(clientA, r450.id, [], new Set([v1.id]));
+    expect([await modeloDe(v1.id), await modeloDe(v2.id)]).toEqual([null, r450.id]);
+    // outro cliente não alcança o modelo nem o apaga
+    expect(await repo.definirAtivosDoModelo(clientB, r450.id, [vB.id], null)).toBe(false);
+    expect(await repo.removerModelo(clientB, r450.id)).toBe(false);
+    // com veículo não sai; sem veículo sai
+    expect(await repo.removerModelo(clientA, r450.id)).toBe('em_uso');
+    await repo.definirAtivosDoModelo(clientA, r450.id, [], null);
+    expect(await repo.removerModelo(clientA, r450.id)).toBe(true);
+  });
 });

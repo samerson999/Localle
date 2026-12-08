@@ -3,7 +3,7 @@ import { usePode } from '../lib/permissoes';
 import { useSearchParams } from 'react-router-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, assetKm, useStoreData } from '../lib/store';
-import { atualizarIconeAtivo, atualizarIdentificacaoAtivo, criarMarca, criarModelo, renomearNoCatalogo, salvarTipoAtivo, atualizarSituacaoAtivo, criarAtivo, definirAtivosDoGrupo, definirGruposDoAtivo, definirMotoristaDoAtivo, desativarMotorista, removerOperacao, salvarFichaAtivo, salvarOperacao, desinstalarRastreador, definirLeitorMotorista, reativarMotorista, instalarRastreador, trocarPrincipal, isRealAsset, meusRastreadores, removerGrupo, salvarGrupo, salvarMotorista, syncFrota, type MeuRastreador, useCarregando } from '../lib/localleApi';
+import { atualizarIconeAtivo, atualizarIdentificacaoAtivo, salvarTipoAtivo, atualizarSituacaoAtivo, criarAtivo, definirAtivosDoGrupo, definirGruposDoAtivo, definirMotoristaDoAtivo, desativarMotorista, removerOperacao, salvarFichaAtivo, salvarOperacao, desinstalarRastreador, definirLeitorMotorista, reativarMotorista, instalarRastreador, trocarPrincipal, isRealAsset, meusRastreadores, removerGrupo, salvarGrupo, salvarMotorista, syncFrota, type MeuRastreador, useCarregando } from '../lib/localleApi';
 import { backendIdOf, nomeDoAtivo } from '../lib/localleMap';
 import { Button, Card, Field, Input, Select, SearchSelect, Table, Check, Tabs, Modal, PageHeader, AssetThumb, cx, TextButton, InlineInput, TabPanel, toast, FilePick, confirmAction, SearchInput, EmptyState, buttonClass, ChoiceCard, useUrlTab, useUrlItem, FilterSheet, Avatar } from '../components/ui';
 import { useMobilePageAction } from '../components/Layout';
@@ -13,7 +13,7 @@ import { Icon } from '../components/icons';
 import { linksGoogle } from './Monitoramento';
 import { Dropzone } from '../components/Dropzone';
 import { categoryOf } from '../components/assetArt';
-import { CATALOGO_VAZIO, aplicarTipo, chaveCatalogo, marcaModeloDoAtivo, mesmoNome, nomeDoTipo, parecidos, tipoDoAtivo, tiposDoCliente, tiposEmUso, type CatalogoAtivos, type OpcaoTipo } from '../lib/catalogoAtivos';
+import { CATALOGO_VAZIO, aplicarTipo, chaveCatalogo, marcaModeloDoAtivo, mesmoNome, nomeDoTipo, tipoDoAtivo, tiposDoCliente, tiposEmUso, type CatalogoAtivos, type OpcaoTipo } from '../lib/catalogoAtivos';
 import { PNG_ICON_IDS, PNG_ICON_SUGGESTION, pngIconUrl, pngIconLabel } from '../lib/pngIcons';
 import { SPECS_DB, MODEL_BRAND } from '@localle/shared/catalog';
 import { num, fmtD, fmtDT, isPlate } from '@localle/shared/utils';
@@ -23,6 +23,7 @@ import { downloadAssets, downloadErros, readSheet, planImport, applyImport, esco
 import { AUDIT_LABEL, fieldLabel, auditEntry } from '@localle/shared/audit';
 import { setDriver, linksOf, LINK_SOURCE, DRIVER_PARAMS, effectiveLink, driverConflicts, ackConflict } from '../lib/driverLinks';
 import { LIFECYCLE, lifeOf, setLifecycle, unlinkTracker, opAssets } from '../lib/assetLifecycle';
+import { ModelosVeiculo } from '../components/ativos/ModelosVeiculo';
 import { RetiredToggle } from '../components/RetiredToggle';
 import { mascaraValida, MENSAGEM_INVALIDA } from '../lib/mascaras';
 import { DOC_TYPES, docTypesFor, docLabel, docState, docWhen, worstDoc, DOC_PARAMS, DRIVER_DOC_PARAMS, type DocState } from '@localle/shared/assetDocs';
@@ -36,7 +37,7 @@ export default function Ativos() {
   // ?ativo=<id> (vindo do "Precisa de você") abre a ficha direto, também quando a frota chega depois da tela
   const assets = useStore((s) => s.assets);
   useUrlItem('ativo', (id) => assets.find((x: any) => x.id === id), (a: any) => { setTab('ativos'); setEdit(JSON.parse(JSON.stringify({ ...blank(a.kind), ...a, category: categoryOf(a) }))); }, [assets]);
-  const tabs = <Tabs value={tab} onChange={setTab} tabs={[{ key: 'ativos', label: 'Ativos' }, { key: 'grupos', label: 'Grupos' }, { key: 'motoristas', label: 'Motoristas' }, { key: 'operacoes', label: 'Operações' }, { key: 'tipos', label: 'Tipos e modelos' }, { key: 'alteracoes', label: 'Alterações' }]} />;
+  const tabs = <Tabs value={tab} onChange={setTab} tabs={[{ key: 'ativos', label: 'Ativos' }, { key: 'grupos', label: 'Grupos' }, { key: 'motoristas', label: 'Motoristas' }, { key: 'operacoes', label: 'Operações' }, { key: 'modelos', label: 'Modelos' }, { key: 'tipos', label: 'Tipos' }, { key: 'alteracoes', label: 'Alterações' }]} />;
   const podeEditar = usePode('ativos.editar');
   useMobilePageAction(tab === 'ativos' ? { label: 'Novo ativo', icon: 'mais', permissao: 'ativos.editar', onClick: () => setEdit(blank()) } : null);
   return (
@@ -50,6 +51,7 @@ export default function Ativos() {
         {tab === 'ativos' && <AssetList onOpen={(a: any) => setEdit(JSON.parse(JSON.stringify({ ...blank(a.kind), ...a, category: categoryOf(a) })))} />}
         {tab === 'grupos' && <Grupos />}
         {tab === 'operacoes' && <Operacoes />}
+        {tab === 'modelos' && <ModelosVeiculo />}
         {tab === 'tipos' && <TiposEModelos />}
         {tab === 'motoristas' && <Drivers />}
         {tab === 'alteracoes' && <AuditLog />}
@@ -316,7 +318,7 @@ function AssetForm({ a, setA }: any) {
     : comPlaca && !a.plate?.trim() ? { aba: 'dados', txt: 'Informe a placa na aba Dados' }
     : !comPlaca && !a.plate?.trim() && !a.serial?.trim() ? { aba: 'dados', txt: 'Informe o código interno ou nº de série na aba Dados' }
     // marca e modelo só pela lista: é o que mantém "13190" e "13.190" como um modelo só
-    : a.category !== 'pessoal' && !a.modeloId ? { aba: 'dados', txt: `Escolha ${isV ? 'marca' : 'fabricante'} e modelo da lista na aba Dados` }
+    : a.category !== 'pessoal' && !a.modeloId ? { aba: 'dados', txt: 'Escolha marca e modelo da lista na aba Dados' }
     : a.kind === 'linha_amarela' && a.meter !== 'horimetro' ? { aba: 'dados', txt: 'Linha amarela usa horímetro: ajuste o medidor de uso na aba Dados' }
     : !a.photo && !a.icon ? { aba: 'dados', txt: 'Escolha uma foto ou um ícone na aba Dados' }
     : instErr ? { aba: 'rastreador', txt: `Rastreador: ${instErr}` } : null;
@@ -364,7 +366,7 @@ function AssetForm({ a, setA }: any) {
                     {a.kind === 'implemento' && <><Field label="Chassi"><Input className="font-mono uppercase" maxLength={17} value={a.chassi || ''} onChange={(e) => set('chassi', e.target.value.toUpperCase())} /></Field>
                       <Field label="Renavam"><Input className="font-mono" inputMode="numeric" maxLength={11} value={a.renavam || ''} onChange={(e) => set('renavam', e.target.value.replace(/\D/g, ''))} /></Field>
                       <CampoUf a={a} set={set} /></>}
-                    <MarcaModelo a={a} setA={setA} rotulo="Fabricante" />
+                    <MarcaModelo a={a} setA={setA} rotulo="Marca" />
                     <Field label="Ano"><Input mask="ano" value={a.year} onChange={(e) => set('year', e.target.value)} /></Field>
                     <Field label={a.kind === 'implemento' ? 'Código interno / frota' : 'Código interno ou nº de série'}><Input maxLength={60} value={a.serial || ''} onChange={(e) => set('serial', e.target.value)} /></Field>
                     {a.kind !== 'implemento' && <Field label="Medidor de uso"><Select value={a.meter} onChange={(e) => set('meter', e.target.value)} options={[{ value: 'horimetro', label: 'Horímetro' }, { value: 'km', label: 'Quilometragem' }, { value: 'nenhum', label: 'Sem medidor' }]} /></Field>}
@@ -902,9 +904,8 @@ function GrupoForm({ g, onClose }: { g: { id?: string; name: string; assetIds: s
 }
 
 // operações moram na API (operacoes); renomear grava ao sair do campo
-// Marca e modelo escolhidos na lista do cliente (apps/api/src/catalogo-ativos); "cadastrar novo" só quando não acha,
-// e antes de criar mostra o que já existe parecido ("13190" × "13.190"). O ativo grava o modelo (a marca vem dele).
-const NOVO = '__novo__:';
+// Marca e modelo escolhidos no cadastro de modelos do cliente (Ativos › Modelos, 08/12/2026): a ficha não cria modelo.
+// O ativo grava o modelo (a marca vem dele).
 
 // UF de registro do veículo (CRLV): IPVA, licenciamento e taxas mudam por estado
 const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
@@ -915,70 +916,35 @@ function MarcaModelo({ a, setA, rotulo, classes = ['', ''] }: { a: any; setA: (a
   const c: CatalogoAtivos = useStore((s) => s.catalogoAtivos) || CATALOGO_VAZIO;
   const marcaId = a.marcaId || marcaModeloDoAtivo(a.modeloId, c)?.marcaId || '';
   const modelos = c.modelos.filter((m) => m.marcaId === marcaId);
-  const [novo, setNovo] = useState<{ lista: 'marca' | 'modelo'; nome: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  // só marcas com modelo cadastrado: o veículo liga a um modelo que já existe (cadastro em Ativos › Modelos)
+  const marcas = c.marcas.filter((m) => c.modelos.some((x) => x.marcaId === m.id));
   const rot = rotulo.toLowerCase();
-  const buscar = (lista: 'marca' | 'modelo', itens: { id: string; nome: string }[]) => async (q: string, digitado: string) => [
-    ...itens.filter((x) => !q || x.nome.toLowerCase().includes(q)).map((x) => ({ value: x.id, label: x.nome })),
-    ...(digitado && !mesmoNome(digitado, itens) ? [{ value: NOVO + digitado, label: `Cadastrar ${lista === 'marca' ? `${rot === 'marca' ? 'nova marca' : 'novo fabricante'}` : 'novo modelo'} “${digitado}”` }] : []),
-  ];
-  const usarMarca = (m: { id: string; nome: string } | null) => {
-    setNovo(null);
+  const usarMarca = (id: string) => {
+    const m = c.marcas.find((x) => x.id === id);
     if (!m) return setA({ ...a, marcaId: '', brand: '', modeloId: '', model: '' });
     setA({ ...a, marcaId: m.id, brand: m.nome, ...(m.id !== marcaId && { modeloId: '', model: '' }) });
   };
-  const usarModelo = (m: { id: string; nome: string } | null) => {
-    setNovo(null);
+  const usarModelo = (id: string) => {
+    const m = modelos.find((x) => x.id === id);
     setA({ ...a, marcaId, brand: c.marcas.find((x) => x.id === marcaId)?.nome || a.brand, modeloId: m?.id || '', model: m?.nome || '' });
   };
-  const escolher = (lista: 'marca' | 'modelo') => (v: string) => {
-    if (v.startsWith(NOVO)) return setNovo({ lista, nome: v.slice(NOVO.length) });
-    if (lista === 'marca') usarMarca(c.marcas.find((m) => m.id === v) || null);
-    else usarModelo(modelos.find((m) => m.id === v) || null);
-  };
-  const cadastrar = async () => {
-    if (!novo) return;
-    setBusy(true);
-    try {
-      if (novo.lista === 'marca') usarMarca(await criarMarca(novo.nome.trim()));
-      else usarModelo(await criarModelo(marcaId, novo.nome.trim()));
-    } catch (e: any) {
-      toast('Não foi possível cadastrar: ' + (e.message || e), { tone: 'crit' });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const sim = novo ? parecidos(novo.nome, novo.lista === 'marca' ? c.marcas : modelos) : [];
   const antigo = !a.modeloId && (a.brand || a.model) ? `${a.brand || ''} ${a.model || ''}`.trim() : '';
   return (
     <>
       <Field label={rotulo} className={classes[0]}>
-        <SearchSelect aria-label={rotulo} value={marcaId} onChange={escolher('marca')} onQuery={buscar('marca', c.marcas)} options={c.marcas.map((m) => ({ value: m.id, label: m.nome }))} placeholder={`Buscar ${rot}`} emptyLabel={`Digite para cadastrar ${rot === 'marca' ? 'uma marca' : 'um fabricante'}`} />
+        <SearchSelect aria-label={rotulo} value={marcaId} onChange={usarMarca} options={marcas.map((m) => ({ value: m.id, label: m.nome }))} placeholder={`Buscar ${rot}`} emptyLabel="Nenhum modelo cadastrado com essa marca" />
       </Field>
       <Field label="Modelo" className={classes[1]}>
         {marcaId
-          ? <SearchSelect aria-label="Modelo" value={a.modeloId || ''} onChange={escolher('modelo')} onQuery={buscar('modelo', modelos)} options={modelos.map((m) => ({ value: m.id, label: m.nome }))} placeholder="Buscar modelo" emptyLabel="Digite para cadastrar um modelo" />
-          : <Input disabled placeholder={`Escolha ${rot === 'marca' ? 'a marca' : 'o fabricante'} primeiro`} />}
+          ? <SearchSelect aria-label="Modelo" value={a.modeloId || ''} onChange={usarModelo} options={modelos.map((m) => ({ value: m.id, label: m.nome }))} placeholder="Buscar modelo" emptyLabel="Nenhum modelo com esse nome" />
+          : <Input disabled placeholder="Escolha a marca primeiro" />}
       </Field>
-      {antigo && !novo && <p className="basis-full col-span-full text-caption text-ink-2">Na ficha estava “{antigo}”, digitado à mão. Escolha na lista ou cadastre.</p>}
-      {novo && (
-        <div className="basis-full col-span-full flex flex-col gap-stack border border-line rounded-ctl p-card-sm">
-          {sim.length > 0 && <div className="flex flex-col gap-tight">
-            <p className="text-small font-medium">Você quis dizer:</p>
-            <div className="flex flex-wrap gap-tight">{sim.map((x) => <Button key={x.id} size="sm" variant="soft" onClick={() => (novo.lista === 'marca' ? usarMarca(x) : usarModelo(x))}>{x.nome}</Button>)}</div>
-          </div>}
-          <Field label={novo.lista === 'marca' ? `Nome ${rot === 'marca' ? 'da nova marca' : 'do novo fabricante'}` : 'Nome do novo modelo'}><Input value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} /></Field>
-          <div className="flex flex-wrap gap-tight">
-            <Button size="sm" loading={busy} disabled={!chaveCatalogo(novo.nome)} onClick={cadastrar}>{sim.length ? 'Cadastrar mesmo assim' : 'Cadastrar'}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setNovo(null)}>Cancelar</Button>
-          </div>
-        </div>
-      )}
+      <p className="basis-full col-span-full text-caption text-ink-2">{antigo ? `Na ficha estava “${antigo}”, digitado à mão. ` : ''}Modelo que não está na lista se cadastra em Ativos › Modelos.</p>
     </>
   );
 }
 
-// Tipos (prontos e da empresa) e a lista de marcas/modelos: renomear corrige a grafia em todos os ativos que apontam para ela.
+// Tipos (prontos e da empresa): renomear corrige o nome em todos os ativos do tipo.
 const BASES = [{ value: 'veiculo', label: 'Veículo' }, { value: 'implemento', label: 'Carreta / implemento' }, { value: 'linha_amarela', label: 'Linha amarela' }, { value: 'equipamento', label: 'Equipamento' }];
 function TiposEModelos() {
   const c: CatalogoAtivos = useStore((s) => s.catalogoAtivos) || CATALOGO_VAZIO;
@@ -1003,12 +969,6 @@ function TiposEModelos() {
     if (parecido) return toast(`Já existe o tipo ${parecido.nome}.`, { tone: 'crit' });
     try { await salvarTipoAtivo({ nome: novo.nome.trim(), base: novo.base }); toast(`${novo.nome.trim()} adicionado.`); setNovo({ ...novo, nome: '' }); } catch (e: any) { erro('Não foi possível salvar: ')(e); }
   };
-  const renomear = (lista: 'marcas' | 'modelos', item: { id: string; nome: string }) => {
-    const nome = (nomes[item.id] ?? item.nome).trim();
-    if (!nome || nome === item.nome) return;
-    renomearNoCatalogo(lista, item.id, nome).then(() => setNomes(({ [item.id]: _, ...r }) => r)).catch((e: any) => { setNomes(({ [item.id]: _, ...r }) => r); erro('Nome não gravado: ')(e); });
-  };
-  const usoModelo = (id: string) => assets.filter((a: any) => a.modeloId === id).length;
   return (
     <div className="flex flex-col gap-grid">
       <Card title="Tipos de ativo" icon="ativos">
@@ -1024,25 +984,6 @@ function TiposEModelos() {
           <span className="text-ink-2 whitespace-nowrap">{BASES.find((b) => b.value === o.kind)?.label}{o.value.startsWith('t:') ? ' · da empresa' : ''}</span>,
           usoTipo(o) || '—',
           <TextButton onClick={() => setIcone(o)}>Trocar ícone</TextButton>])} />
-      </Card>
-      <Card title="Marcas e modelos" icon="ativos">
-        <p className="text-small text-ink-2 mb-card-head">A lista cresce pelo cadastro do ativo. Corrigir o nome aqui corrige em todos os ativos que usam a marca ou o modelo.</p>
-        {!c.marcas.length && <EmptyState title="Nenhuma marca ainda" detail="Cadastre a primeira escolhendo a marca no cadastro do ativo." />}
-        <div className="flex flex-col gap-group">
-          {c.marcas.map((m) => (
-            <div key={m.id} className="flex flex-col gap-tight">
-              <InlineInput aria-label={`Nome da marca ${m.nome}`} className="font-semibold text-body max-w-sm" value={nomes[m.id] ?? m.nome} onChange={(e) => setNomes({ ...nomes, [m.id]: e.target.value })} onBlur={() => renomear('marcas', m)} />
-              <div className="flex flex-wrap gap-tight pl-stack">
-                {c.modelos.filter((x) => x.marcaId === m.id).map((x) => (
-                  <span key={x.id} className="inline-flex items-center gap-hair border border-line rounded-chip px-tight">
-                    <InlineInput aria-label={`Nome do modelo ${x.nome}`} className="w-36" value={nomes[x.id] ?? x.nome} onChange={(e) => setNomes({ ...nomes, [x.id]: e.target.value })} onBlur={() => renomear('modelos', x)} />
-                    <span className="text-caption text-ink-2 num">{usoModelo(x.id)}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
       </Card>
       {icone && (
         <Modal open onClose={() => setIcone(null)} title={`Ícone de ${icone.label}`}>

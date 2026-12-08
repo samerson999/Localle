@@ -85,10 +85,25 @@ test.describe('manutenção — plano por marcos', () => {
     execFileSync(process.execPath, ['scripts/e2e-manutencao.mjs', 'desfazer', n], { cwd: '../api' });
   });
 
-  test('item, plano com marco e preventiva gerada pelo odômetro; odômetro na lista de ativos', async ({ page, isMobile }) => {
+  test('modelo cadastrado com o veículo, item, plano do modelo e preventiva pelo odômetro; odômetro na lista de ativos', async ({ page, isMobile }) => {
+    // o modelo é cadastrado em Ativos › Modelos, com marca nova, e o veículo é ligado a ele ali
+    await page.goto('/#/ativos?aba=modelos');
+    await page.getByRole('button', { name: 'Novo modelo' }).click();
+    let modal = page.getByRole('dialog');
+    await modal.getByRole('combobox', { name: 'Marca' }).fill('Cadastrar');
+    await page.getByRole('option', { name: 'Cadastrar nova marca' }).click();
+    await modal.getByLabel('Nome da nova marca').fill(`E2E Marca ${n}`);
+    await modal.getByLabel('Modelo', { exact: true }).fill(`Modelo ${n}`);
+    await modal.getByLabel('Buscar veículo').fill(placa);
+    await modal.getByRole('checkbox', { name: new RegExp(`Ligar ${placa}`) }).locator('xpath=ancestor::label').click(); // input sr-only dentro do label
+    await modal.getByRole('button', { name: 'Salvar modelo' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden(CARGA);
+    await page.getByLabel('Buscar modelo').fill(`Modelo ${n}`);
+    await expect(page.locator(isMobile ? 'div' : 'tr').filter({ hasText: `Modelo ${n}` }).last()).toContainText('1', CARGA);
+
     await page.goto('/#/manutencao?aba=itens');
     await page.getByRole('button', { name: 'Novo item' }).click();
-    let modal = page.getByRole('dialog');
+    modal = page.getByRole('dialog');
     await modal.getByLabel('Nome').fill(`E2E Item ${n}`);
     await modal.getByLabel('Custo de referência (R$)').fill('30');
     await modal.getByRole('button', { name: 'Salvar item' }).click();
@@ -101,6 +116,7 @@ test.describe('manutenção — plano por marcos', () => {
     await modal.getByLabel('Nome', { exact: true }).fill(`E2E Plano ${n}`);
     await modal.getByText(`E2E Marca ${n} Modelo ${n}`).click();
     const busca = modal.getByRole('combobox', { name: 'Adicionar item ao marco de 10.000 km' });
+    await busca.scrollIntoViewIfNeeded(); // no mobile o campo fica abaixo do rodapé fixo do modal
     await busca.fill(`E2E Item ${n}`);
     await page.getByRole('option', { name: `E2E Item ${n}` }).click();
     await expect(modal.getByLabel(`Quantidade de E2E Item ${n}`)).toBeVisible();
