@@ -48,12 +48,26 @@ test('relatório de uso: a busca aparece nos filtros aplicados e "Limpar filtros
   await expect(page.getByText('“zz-nenhum-veiculo”')).toBeHidden();
 });
 
-test('ativos: o filtro é pelo tipo, o mesmo da coluna', async ({ page, isMobile }) => {
+test('ativos: filtros pelo tipo (o mesmo da coluna) e pelo grupo de veículos', async ({ page, isMobile }) => {
   await entrar(page);
   await page.goto('/#/ativos');
   await expect(page.getByLabel('Buscar ativo').filter({ visible: true }).first()).toBeVisible(CARGA);
   if (isMobile) await page.getByRole('button', { name: /Filtros/ }).click();
   await expect(page.getByLabel('Tipo', { exact: true })).toContainText('Todos os tipos');
+  // filtro por grupo (08/12/2026): só grupos com algum ativo entram na lista; escolher um reduz a tabela e "Limpar filtros" aparece
+  const grupo = page.getByRole('combobox', { name: 'Grupo', exact: true });
+  await expect(grupo).toContainText('Todos os grupos');
+  await grupo.click();
+  const opcoes = page.getByRole('listbox', { name: 'Grupo' }).getByRole('option');
+  await expect(opcoes.first()).toHaveText('Todos os grupos');
+  if (await opcoes.count() > 1) {
+    const nome = (await opcoes.nth(1).textContent())!.trim();
+    await opcoes.nth(1).click();
+    await expect(grupo).toContainText(nome);
+    await expect(page.getByRole('button', { name: 'Limpar filtros' }).filter({ visible: true }).first()).toBeVisible();
+  } else {
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('multas: a lista tem "Em aberto" e "Canceladas"', async ({ page, isMobile }) => {
@@ -64,4 +78,18 @@ test('multas: a lista tem "Em aberto" e "Canceladas"', async ({ page, isMobile }
   await page.getByRole('button', { name: 'Canceladas' }).click();
   await expect(page.getByRole('button', { name: 'Canceladas' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Em aberto' })).toBeVisible();
+});
+
+test('relatórios: atalho "Ontem" leva o período para o dia anterior fechado', async ({ page }) => {
+  await entrar(page);
+  const d = new Date(); d.setDate(d.getDate() - 1);
+  const dia = (x: Date) => `${x.getDate()} ${x.toLocaleString('pt-BR', { month: 'short' }).replace('.', '')}`;
+  const ontem = `${dia(d)} ${d.getFullYear()}, 00:00`, hoje = `${dia(new Date())} ${new Date().getFullYear()}, 00:00`;
+  for (const rota of ['uso', 'posicoes', 'velocidade', 'cercas', 'passou-por-aqui', 'motoristas']) {
+    await page.goto(`/#/relatorios/${rota}`);
+    await page.getByRole('button', { name: 'Ontem', exact: true }).click(CARGA);
+    const datas = page.getByRole('main').locator('button[aria-haspopup="dialog"]');
+    await expect(datas.nth(0), rota).toContainText(ontem);
+    await expect(datas.nth(1), rota).toContainText(hoje);
+  }
 });

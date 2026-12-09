@@ -7,8 +7,8 @@ import { Button, Card, Field, Input, Select, SearchSelect, Table, EmptyState, St
 import { TILE, ATTR, Address, pinIcon } from '../components/MapBits';
 import { AssetName } from '../components/story';
 import { Icon } from '../components/icons';
-import { StatTile, BuscaChip } from '../components/RelatorioBits';
-import { fmtDT, hm, DAY, toInputDT } from '@localle/shared/utils';
+import { StatTile, BuscaChip, AtalhosPeriodo } from '../components/RelatorioBits';
+import { fmtDT, hm } from '@localle/shared/utils';
 import { nearbyPasses } from '@localle/shared/nearbyStats';
 import { csv, xlsx, pdf, pdfFileName } from '../lib/reportExport';
 import { resolveAddresses } from '../lib/geocode';
@@ -59,7 +59,6 @@ export default function RelatorioPassouPorAqui() {
     return [...m.values()].sort((x, y) => y.n - x.n);
   }, [passagens]);
 
-  const quick = (ms: number, label: string) => <Button variant="secondary" size="sm" onClick={() => { setFrom(toInputDT(ms)); setTo(toInputDT(Date.now())); }}>{label}</Button>;
   const limparFiltros = () => { F.limpar(); setCentro(null); setRaio(200); };
 
   const periodoLabel = `${fmtDT(f)} → ${fmtDT(t)}`;
@@ -116,7 +115,7 @@ export default function RelatorioPassouPorAqui() {
               options={F.opcoesVeiculo.map((a: any) => ({ value: a.id, label: a.name, sub: a.plate }))} /></Field>
             <Field label="Grupo de veículos"><Select value={grp} onChange={(e) => setGrp(e.target.value)} options={[{ value: '', label: 'Todos os grupos' }, ...groups.map((g: any) => ({ value: g.id, label: g.name }))]} /></Field>
             <Field label="Raio" className="w-32"><Input type="number" value={raio} onChange={(e) => setRaio(+e.target.value || 0)} /></Field>
-            <div className="flex gap-tight">{quick(new Date().setHours(0, 0, 0, 0), 'Hoje')}{quick(Date.now() - DAY, '24 h')}{quick(Date.now() - 7 * DAY, '7 dias')}</div>
+            <AtalhosPeriodo setFrom={setFrom} setTo={setTo} />
             <span className="flex-1" />
             <Button variant="primary" disabled={!centro} onClick={() => { setGeradoEm(Date.now()); setExportOpen(true); }}><Icon name="play" size={16} />Gerar relatório</Button>
           </div>

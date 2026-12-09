@@ -68,6 +68,7 @@ const ORIGEM_ODOMETRO: Record<string, string> = { instalacao: 'Km da instalaçã
 function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
   const s = useStoreData();
   const [tipo, setTipo] = useState(''); // o mesmo tipo da coluna "Tipo" (renomeado ou criado pelo cliente)
+  const [grupo, setGrupo] = useState(''); // id do grupo de veículos (coluna "Grupos")
   const [noTracker, setNoTracker] = useState(false);
   const [docDue, setDocDue] = useState(false); // só ativos com documento vencido ou a vencer no mês
   const [q, setQ] = useState('');
@@ -82,7 +83,9 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
   const tipos = tiposDoCliente((s.catalogoAtivos || CATALOGO_VAZIO).tipos);
   // odômetro calculado no servidor; ativo sem base (nem km inicial nem OS com km) segue no cálculo antigo do navegador
   const odometroDe = (a: any) => s.odometers?.[a.id]?.km ?? assetKm(s, a.id);
-  const list = all.filter((a: any) => (!tipo || tipoDoAtivo(a) === tipo) && (!noTracker || !a.tracker) && (!docDue || docAlert(a)) && (!t || [a.name, a.plate, a.apelido, a.brand, a.model, driver(a.driverId), a.tracker?.imei].some((x) => (x || '').toLowerCase().includes(t))));
+  const list = all.filter((a: any) => (!tipo || tipoDoAtivo(a) === tipo) && (!grupo || (a.groupIds || []).includes(grupo)) && (!noTracker || !a.tracker) && (!docDue || docAlert(a)) && (!t || [a.name, a.plate, a.apelido, a.brand, a.model, driver(a.driverId), a.tracker?.imei].some((x) => (x || '').toLowerCase().includes(t))));
+  // só grupos com algum ativo da lista: grupo vazio não filtra nada
+  const gruposEmUso = s.groups.filter((g: any) => all.some((a: any) => (a.groupIds || []).includes(g.id))).map((g: any) => ({ value: g.id, label: g.name }));
   const group = (a: any) => (a.groupIds || []).map((g: string) => s.groups.find((x: any) => x.id === g)?.name).filter(Boolean).join(' · ');
   return (
     <>
@@ -101,19 +104,20 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
       <Card>
         <div className="flex flex-wrap items-center gap-stack mb-card-head">
           <SearchInput className="w-full sm:w-80" placeholder="Buscar placa, modelo, motorista ou IMEI" aria-label="Buscar ativo" value={q} onChange={setQ} />
-          <FilterSheet count={tipo ? 1 : 0}>
+          <FilterSheet count={(tipo ? 1 : 0) + (grupo ? 1 : 0)}>
             <div className="w-48 max-md:w-full"><Select aria-label="Tipo" value={tipo} onChange={(e) => setTipo(e.target.value)} options={[{ value: '', label: 'Todos os tipos' }, ...tiposEmUso(all, tipos)]} /></div>
+            <div className="w-48 max-md:w-full"><Select aria-label="Grupo" value={grupo} onChange={(e) => setGrupo(e.target.value)} options={[{ value: '', label: 'Todos os grupos' }, ...gruposEmUso]} /></div>
           </FilterSheet>
           <p className="text-small text-ink-2 num" aria-live="polite">{list.length === all.length ? `${all.length} ativos` : `${list.length} de ${all.length} ativos`}</p>
           <RetiredToggle />
-          {(tipo || noTracker || docDue || q) && <Button variant="link" size="sm" onClick={() => { setTipo(''); setNoTracker(false); setDocDue(false); setQ(''); }}>Limpar filtros</Button>}
+          {(tipo || grupo || noTracker || docDue || q) && <Button variant="link" size="sm" onClick={() => { setTipo(''); setGrupo(''); setNoTracker(false); setDocDue(false); setQ(''); }}>Limpar filtros</Button>}
           <span className="flex-1" />
           <Button variant="secondary" size="sm" onClick={() => setImportar(true)}><Icon name="importar" size={16} />Importar planilha</Button>
           <Button variant="ghost" size="sm" onClick={() => downloadAssets(s)}><Icon name="exportar" size={16} />Exportar</Button>
         </div>
         <Table minWidth={1160} onRow={(i) => onOpen(list[i])}
           sort={{ 1: (i) => list[i].name, 2: (i) => nomeDoTipo(list[i], tipos), 3: (i) => `${list[i].brand || ''} ${list[i].model || ''}`.trim(), 5: (i) => (list[i].meter === 'km' ? odometroDe(list[i]) : null) }}
-          emptyState={all.length ? <EmptyState illustration="ilu-busca-veiculo" layout="row" title="Nenhum ativo com esses filtros" detail="Tente outra busca ou limpe os filtros." action={<Button variant="dark" size="sm" onClick={() => { setTipo(''); setNoTracker(false); setDocDue(false); setQ(''); }}>Limpar filtros</Button>} />
+          emptyState={all.length ? <EmptyState illustration="ilu-busca-veiculo" layout="row" title="Nenhum ativo com esses filtros" detail="Tente outra busca ou limpe os filtros." action={<Button variant="dark" size="sm" onClick={() => { setTipo(''); setGrupo(''); setNoTracker(false); setDocDue(false); setQ(''); }}>Limpar filtros</Button>} />
             : <EmptyState illustration="ilu-onboarding-frota" title="Nenhum ativo cadastrado" detail="Cadastre o primeiro ativo ou importe a sua frota por planilha." />}
           card={(i) => { const a = list[i]; const d = worstDoc(a); return (
             <div className="flex items-start gap-3">

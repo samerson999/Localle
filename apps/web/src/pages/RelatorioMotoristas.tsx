@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fmtD, fmtDT, fmtT, hm, DAY, toInputDT } from '@localle/shared/utils';
+import { fmtD, fmtDT, fmtT, hm } from '@localle/shared/utils';
 import { hmOuTraco } from '../lib/relatorioPosicoes';
 import { useStore } from '../lib/store';
 import { useFiltrosRelatorio } from '../lib/useFiltrosRelatorio';
@@ -7,7 +7,7 @@ import { useRelatorioApi, registrarRelatorio } from '../lib/localleApi';
 import { Button, Card, Field, Input, Select, SearchSelect, Table, EmptyState, Stack, Grid, Panel, PageHeader, toast } from '../components/ui';
 import { AssetName } from '../components/story';
 import { Icon } from '../components/icons';
-import { StatTile, BuscaChip } from '../components/RelatorioBits';
+import { StatTile, BuscaChip, AtalhosPeriodo } from '../components/RelatorioBits';
 import { csv, xlsx, pdf, pdfFileName } from '../lib/reportExport';
 import { ExportReportModal, type ExportFormat } from '../components/ExportReportModal';
 
@@ -57,7 +57,6 @@ export default function RelatorioMotoristas() {
   const totalJornada = linhas.reduce((s, r) => s + r.jornadaMs, 0);
   const totalParadas = linhas.reduce((s, r) => s + r.paradas, 0);
 
-  const quick = (ms: number, label: string) => <Button variant="secondary" size="sm" onClick={() => { setFrom(toInputDT(ms)); setTo(toInputDT(Date.now())); }}>{label}</Button>;
   const limparFiltros = () => { F.limpar(); setMot(''); };
 
   const periodoLabel = `${fmtDT(f)} → ${fmtDT(t)}`;
@@ -108,7 +107,7 @@ export default function RelatorioMotoristas() {
             <Field label="Veículos" className="w-64"><SearchSelect value={aid} onChange={setAid} placeholder="Todos os veículos"
               options={F.opcoesVeiculo.map((a: any) => ({ value: a.id, label: a.name, sub: a.plate }))} /></Field>
             <Field label="Grupo de veículos"><Select value={grp} onChange={(e) => setGrp(e.target.value)} options={[{ value: '', label: 'Todos os grupos' }, ...groups.map((g: any) => ({ value: g.id, label: g.name }))]} /></Field>
-            <div className="flex gap-tight">{quick(new Date().setHours(0, 0, 0, 0), 'Hoje')}{quick(Date.now() - DAY, '24 h')}{quick(Date.now() - 7 * DAY, '7 dias')}</div>
+            <AtalhosPeriodo setFrom={setFrom} setTo={setTo} />
             <span className="flex-1" />
             <Button variant="primary" onClick={() => { setGeradoEm(Date.now()); setExportOpen(true); }}><Icon name="play" size={16} />Gerar relatório</Button>
           </div>
