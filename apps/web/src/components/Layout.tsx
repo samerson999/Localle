@@ -6,7 +6,6 @@ import { useNeedsYou } from '../lib/needs';
 import { cx, IconButton, Skeleton, confirmAction, MobileFilterCtx, Tooltip, Avatar } from './ui';
 import ContaTela, { AvatarVidro } from './ContaTela';
 import { Icon, type IconName } from './icons';
-import { OdometerAsk } from './RemoteBits';
 import { useRastreioSync } from '../lib/rastreioApi';
 import { PrimeiroAcessoEmail } from './PrimeiroAcessoEmail';
 import { lerAvatar, logout, syncFrota, syncModulos, useLocalle, useLocalleSync } from '../lib/localleApi';
@@ -436,7 +435,6 @@ function LayoutBody() {
           )}
           <AvisoBackend />
           </div>
-          <OdometerAsk />
           <main key={loc.pathname} id="conteudo" tabIndex={-1} className={cx('focus-visible:outline-none focus-visible:shadow-none flex-1 min-w-0 overflow-x-clip px-page pt-page-top pb-page-end max-md:pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] md:px-page-md md:pt-page-top-md', volta ? 'tela-volta' : 'tela-entra')}><Suspense fallback={<div aria-busy="true" className="flex flex-col gap-grid"><Skeleton className="h-ctl w-64" /><Skeleton className="h-64 w-full" /></div>}><Outlet /></Suspense></main>
         </div>
       </SidebarInset>

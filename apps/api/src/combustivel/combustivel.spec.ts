@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OdometroRepository } from '../odometro/odometro.repository';
+import { OdometroService } from '../odometro/odometro.service';
 import { SettingsRepository } from '../settings/settings.repository';
 import { SettingsService } from '../settings/settings.service';
 import { AbastecimentosRepository } from './abastecimentos.repository';
@@ -12,7 +14,7 @@ describe('combustível — abastecimentos, divergências pelo Setup e isolamento
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const repo = new AbastecimentosRepository(pool);
   const settings = new SettingsService(new SettingsRepository(pool), pool);
-  const service = new CombustivelService(repo, settings);
+  const service = new CombustivelService(repo, settings, new OdometroService(new OdometroRepository(pool), settings));
   let clientA: string;
   let clientB: string;
   let assetA: string;

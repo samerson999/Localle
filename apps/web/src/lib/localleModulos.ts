@@ -143,10 +143,6 @@ export function situacaoDaApi(x: any) {
     leftKm: x.restaKm, nextDate: ms(x.proximoEm) ?? null, leftDays: x.restaDias, status: x.situacao, level: x.nivel, critSince: ms(x.criticoDesde), openId: x.osAbertaId, openNum: x.osAbertaNumero,
   };
 }
-/** Odômetro calculado no servidor, por id do ativo no front. */
-export function odometrosDaApi(lista: any[]) {
-  return Object.fromEntries(lista.map((o) => [asset(o.assetId), { km: o.km, baseKm: o.baseKm, baseAt: Date.parse(o.baseEm), origin: o.origem, trackedKm: o.rodadoKm }]));
-}
 
 const OS_STATUS_API: Record<string, string> = { execucao: 'em_execucao' };
 const OS_STATUS_FRONT: Record<string, string> = { em_execucao: 'execucao' };

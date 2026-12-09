@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AssetsModule } from '../assets/assets.module';
 import { AuditModule } from '../audit/audit.module';
+import { OdometroModule } from '../odometro/odometro.module';
 import { AuthGuardsModule } from '../auth/auth-guards.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { TraccarClient } from '../ingest/traccar-client';
@@ -19,7 +20,7 @@ import { TraccarAparelhosService } from './traccar-aparelhos.service';
 import { SimCardsRepository } from './sim-cards.repository';
 
 @Module({
-  imports: [AuthGuardsModule, PermissionsModule, AssetsModule, AuditModule],
+  imports: [AuthGuardsModule, PermissionsModule, AssetsModule, AuditModule, OdometroModule],
   controllers: [RastreadoresController, RastreadoresClienteController, RastreadorModelosController, TraccarAparelhosController],
   providers: [RastreadoresRepository, SimCardsRepository, InstalacoesRepository, RastreadorVinculosRepository, RastreadoresService, RastreadorModelosRepository, RastreadorModelosService, TraccarAparelhosRepository, TraccarAparelhosService, TraccarClient],
 })

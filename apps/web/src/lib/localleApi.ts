@@ -10,6 +10,7 @@ import { alertaIdOf, alertaToAlert, alertIdFor, applyComunicacao, applyPosicao, 
 import { useStore } from './store';
 import { estadoSemCliente } from './estadoInicial';
 import * as M from './localleModulos';
+import { atualizarOdometros, syncOdometros } from './odometroApi';
 import { motoristaDoAtivo } from './driverLinks';
 import { erroHttp, fetchOuErro, mensagemDeErro, MSG_SESSAO } from './apiErro';
 
@@ -538,6 +539,7 @@ export async function instalarRastreador(rastreadorId: string, assetId: string, 
     instaladoEm: inst.instaladoEm ? new Date(inst.instaladoEm).toISOString() : undefined,
   });
   await syncFrota();
+  await atualizarOdometros();
 }
 /** Backup instalado no ativo (card do Monitoramento): o mapa é do principal, a posição do backup aparece só no card e na ficha. */
 export type BackupDoAtivo = Pick<MeuRastreador, 'imei' | 'modelo' | 'tipo_aparelho' | 'posicao_em' | 'latitude' | 'longitude' | 'ultimo_pacote_em'>;
@@ -1166,19 +1168,15 @@ export async function syncAbastecimentos() {
 export async function salvarAbastecimento(f: any) {
   await apiSend(f.id ? 'PUT' : 'POST', f.id ? `/abastecimentos/${f.id}` : '/abastecimentos', M.fuelingToAbastecimentoBody(f));
   await syncAbastecimentos();
+  await atualizarOdometros();
 }
-export async function removerAbastecimento(id: string) { await apiSend('DELETE', `/abastecimentos/${id}`); await syncAbastecimentos(); }
+export async function removerAbastecimento(id: string) { await apiSend('DELETE', `/abastecimentos/${id}`); await syncAbastecimentos(); await atualizarOdometros(); }
 
 export async function syncManutencao() {
-  const [planos, os, itens, situacao, odometros] = await Promise.all([
-    apiGet<any[]>('/manutencao/planos'), apiGet<any[]>('/manutencao/os'), apiGet<any[]>('/manutencao/itens'), apiGet<any[]>('/manutencao/situacao'), apiGet<any[]>('/odometro'),
+  const [planos, os, itens, situacao] = await Promise.all([
+    apiGet<any[]>('/manutencao/planos'), apiGet<any[]>('/manutencao/os'), apiGet<any[]>('/manutencao/itens'), apiGet<any[]>('/manutencao/situacao'), syncOdometros(),
   ]);
-  patch(() => ({ plans: planos.map(M.planoToPlan), workOrders: os.map(M.osToWorkOrder), maintItems: itens.map(M.itemDaApi), maintStatus: situacao.map(M.situacaoDaApi), odometers: M.odometrosDaApi(odometros) }));
-}
-/** Odômetro calculado no servidor (km inicial + rastreador, acertado por OS) — listagem de Ativos. */
-export async function syncOdometros() {
-  const lista = await apiGet<any[]>('/odometro');
-  patch(() => ({ odometers: M.odometrosDaApi(lista) }));
+  patch(() => ({ plans: planos.map(M.planoToPlan), workOrders: os.map(M.osToWorkOrder), maintItems: itens.map(M.itemDaApi), maintStatus: situacao.map(M.situacaoDaApi) }));
 }
 export async function salvarPlano(p: any) {
   await apiSend(p.id ? 'PUT' : 'POST', p.id ? `/manutencao/planos/${p.id}` : '/manutencao/planos', M.planToPlanoBody(p));
@@ -1218,6 +1216,7 @@ export async function responderChecklist(r: any) {
   const motoristas = new Set<string>(useStore.getState().drivers.map((d: any) => d.id));
   await apiSend('POST', '/checklist/respostas', M.responseToRespostaBody(r, motoristas));
   await syncChecklist();
+  await atualizarOdometros();
 }
 
 export async function syncRanking() {

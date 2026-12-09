@@ -4,7 +4,6 @@ import { opAssets, operatedIn } from '../lib/assetLifecycle';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore, assetKm, useStoreData } from '../lib/store';
 import { isRealAsset, salvarAbastecimento, salvarFichaAtivo, salvarOperacao, useCarregando } from '../lib/localleApi';
-import { registerOdometer } from '../lib/odometer';
 import { Button, Card, Field, Input, Select, SearchSelect, Table, Tabs, Modal, PageHeader, cx, TextButton, Callout, Radio, Switch, EmptyState, Progress, TabPanel, toast, confirmAction, Grid, Stack, Missing, SetupLink, useUrlTab, FilterSheet, useIsMobile } from '../components/ui';
 import { useMobilePageAction } from '../components/Layout';
 import { Dropzone } from '../components/Dropzone';
@@ -87,8 +86,10 @@ function FuelForm({ onClose }: any) {
     const { fromTracker, ...rest } = f;
     try { await salvarAbastecimento({ ...rest, ts: new Date(f.ts).getTime(), odometer: odo, liters: +f.liters, total: +f.total, pricePerL: +price.toFixed(3), station: f.station.trim(), stationCnpj: f.stationCnpj.trim() }); }
     catch (e: any) { return toast('Não foi possível lançar: ' + (e.message || e), { tone: 'crit' }); }
-    registerOdometer(f.assetId, odo, 'abastecimento', s.drivers.find((d: any) => d.id === f.driverId)?.name);
-    toast('Abastecimento lançado.', overBudget ? { detail: `O veículo passou do teto mensal indicativo (${brl(asset.fuelBudget)}).` } : {});
+    // o km entra no odômetro único pelo servidor; fora da tolerância fica para o gestor conferir
+    const pendente = (useStore.getState().odometerPending || []).find((l: any) => l.assetId === f.assetId && l.origin === 'abastecimento' && l.km === odo);
+    const detalhe = [overBudget && `O veículo passou do teto mensal indicativo (${brl(asset.fuelBudget)}).`, pendente && `O km informado não entrou no odômetro: ${pendente.reason}. O gestor confere em Precisa de você.`].filter(Boolean).join(' ');
+    toast('Abastecimento lançado.', detalhe ? { detail: detalhe } : {});
     onClose();
   };
   return (

@@ -1,4 +1,5 @@
 import { OdometroRepository } from '../odometro/odometro.repository';
+import { OdometroService } from '../odometro/odometro.service';
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
@@ -61,7 +62,7 @@ describe('API pública — inativos e paginação das séries', () => {
   const frota = new FrotaController(new EmpresaRepository(pool), new GruposRepository(pool), new OperacoesRepository(pool), new RastreadorVinculosRepository(pool), assets);
   const relatorios = new RelatoriosController(new ReportsRepository(pool), new FrotaReportsService(new FrotaReportsRepository(pool)), new MonitoringRepository(pool), settings, assets);
   const custos = new CustosController(
-    abast, new CombustivelService(abast, settings), multas, new MultasService(multas, settings), manut, new ManutencaoService(manut, settings, new OdometroRepository(pool)),
+    abast, new CombustivelService(abast, settings, new OdometroService(new OdometroRepository(pool), settings)), multas, new MultasService(multas, settings), manut, new ManutencaoService(manut, settings, new OdometroRepository(pool), new OdometroService(new OdometroRepository(pool), settings)),
     new ChecklistRepository(pool), pneus, new PneusService(pneus, settings),
   );
 

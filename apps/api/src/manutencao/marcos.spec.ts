@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OdometroRepository } from '../odometro/odometro.repository';
+import { OdometroService } from '../odometro/odometro.service';
 import { SettingsRepository } from '../settings/settings.repository';
 import { SettingsService } from '../settings/settings.service';
 import { parseOs, parsePlanoModelo } from './manutencao.controller';
 import { ItensRepository } from './itens.repository';
 import { ManutencaoRepository } from './manutencao.repository';
+import { ManutencaoService } from './manutencao.service';
 import { type EntradaSituacao, MarcosService, situacaoDoAtivo } from './marcos.service';
 import { PlanosModeloRepository } from './planos-modelo.repository';
 
@@ -67,6 +69,8 @@ describe('manutenção por marcos — odômetro, planos, OS e isolamento (Postgr
   const planos = new PlanosModeloRepository(pool);
   const os = new ManutencaoRepository(pool);
   const marcos = new MarcosService(planos, os, odometro, settings);
+  const leituras = new OdometroService(odometro, settings);
+  const manut = new ManutencaoService(os, settings, odometro, leituras);
   const rastreadores: string[] = [];
   const C = { a: '', b: '', ativoA: '', ativoB: '', modeloA: '', modeloB: '', rastreador: '' };
 
@@ -86,7 +90,9 @@ describe('manutenção por marcos — odômetro, planos, OS e isolamento (Postgr
     rastreadores.push(C.rastreador);
     await pool.query('insert into rastreador_vinculos (rastreador_id, client_id) values ($1, $2)', [C.rastreador, C.a]);
     // instalado em 01/12 com 87.000 km; depois anda ~11 km para leste (11 trechos de 0,01° de longitude a 8° S)
-    await pool.query("insert into instalacoes (client_id, rastreador_id, asset_id, instalado_em, tecnico, km_inicial) values ($1, $2, $3, '2026-12-01T00:00:00Z', 'teste', 87000)", [C.a, C.rastreador, C.ativoA]);
+    // o km do técnico entra no odômetro como o serviço de instalação faz
+    const inst = (await pool.query<{ id: string }>("insert into instalacoes (client_id, rastreador_id, asset_id, instalado_em, tecnico, km_inicial) values ($1, $2, $3, '2026-12-01T00:00:00Z', 'teste', 87000) returning id", [C.a, C.rastreador, C.ativoA])).rows[0].id;
+    await leituras.registrar(C.a, { assetId: C.ativoA, km: 87_000, lidaEm: new Date('2026-12-01T00:00:00Z'), origem: 'instalacao', refId: inst });
     await pool.query(
       `insert into posicoes (rastreador_id, traccar_position_id, client_id, asset_id, fix_time, server_time, valid, geom, speed_kmh)
        select $1, n, $2, $3, '2026-12-02T10:00:00Z'::timestamptz + n * interval '1 minute', '2026-12-02T10:00:00Z'::timestamptz + n * interval '1 minute', true,
@@ -111,7 +117,7 @@ describe('manutenção por marcos — odômetro, planos, OS e isolamento (Postgr
     expect(o.rodadoKm).toBeGreaterThan(12);
     expect(o.rodadoKm).toBeLessThan(13);
     // OS lançada depois das posições acerta a base; o rastreador não andou desde então
-    await os.salvarOs(C.a, parseOs({ assetId: C.ativoA, tipo: 'corretiva', titulo: 'Acerto', odometro: 87_500, abertaEm: '2026-12-03T00:00:00Z' }), null);
+    await manut.salvarOs(C.a, parseOs({ assetId: C.ativoA, tipo: 'corretiva', titulo: 'Acerto', odometro: 87_500, abertaEm: '2026-12-03T00:00:00Z' }), null);
     o = (await odometro.atual(C.a)).get(C.ativoA)!;
     expect(o).toMatchObject({ origem: 'os', baseKm: 87_500, km: 87_500, rodadoKm: 0 });
     // o outro cliente não enxerga o odômetro deste ativo, e ativo sem base fica fora
@@ -142,7 +148,7 @@ describe('manutenção por marcos — odômetro, planos, OS e isolamento (Postgr
     expect(await marcos.situacao(C.b, agora)).toEqual([]);
 
     // anda até 89.200 km (OS com km) → fica "próxima" e a preventiva nasce com os itens do marco
-    await os.salvarOs(C.a, parseOs({ assetId: C.ativoA, tipo: 'corretiva', titulo: 'Leitura', odometro: 89_200, abertaEm: '2026-12-04T00:00:00Z' }), null);
+    await manut.salvarOs(C.a, parseOs({ assetId: C.ativoA, tipo: 'corretiva', titulo: 'Leitura', odometro: 89_200, abertaEm: '2026-12-04T00:00:00Z' }), null);
     expect(await marcos.gerarPreventivas(C.a, agora)).toBe(1);
     expect(await marcos.gerarPreventivas(C.a, agora)).toBe(0); // já tem OS aberta do marco
     [s] = await marcos.situacao(C.a, agora);
@@ -152,7 +158,7 @@ describe('manutenção por marcos — odômetro, planos, OS e isolamento (Postgr
     expect(await os.buscarOs(C.b, prev.id)).toBeNull();
 
     // conclui com o km real: o marco de 90 mil fica feito e o próximo é o de 100 mil
-    await os.salvarOs(C.a, parseOs({
+    await manut.salvarOs(C.a, parseOs({
       assetId: C.ativoA, tipo: 'preventiva', titulo: prev.titulo, marcoId: prev.marco_id, status: 'concluida', abertaEm: prev.aberta_em.toISOString(),
       liberadaEm: '2026-12-05T00:00:00Z', odometro: 90_100, itens: [{ descricao: 'Óleo 15W40', quantidade: 28, custoReal: 900, feito: true }],
     }), prev.id);

@@ -67,19 +67,19 @@ export class CombustivelController {
   @Post()
   @RequirePermission('combustivel.editar')
   async criar(@ClientId() clientId: string, @Body() body: unknown) {
-    return tratar(await this.repo.criar(clientId, parseAbastecimento(body)));
+    return tratar(await this.service.salvar(clientId, parseAbastecimento(body), null));
   }
 
   @Put(':id')
   @RequirePermission('combustivel.editar')
   async atualizar(@ClientId() clientId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return tratar(await this.repo.atualizar(clientId, id, parseAbastecimento(body)));
+    return tratar(await this.service.salvar(clientId, parseAbastecimento(body), id));
   }
 
   @Delete(':id')
   @RequirePermission('combustivel.editar')
   @HttpCode(204)
   async remover(@ClientId() clientId: string, @Param('id', ParseUUIDPipe) id: string) {
-    if (!(await this.repo.delete(clientId, id))) throw new NotFoundException('Abastecimento não encontrado');
+    if (!(await this.service.remover(clientId, id))) throw new NotFoundException('Abastecimento não encontrado');
   }
 }

@@ -13,11 +13,21 @@ export function kmDoRastreador(a: any, v: any, ajuste = true): number | null {
   return typeof v.odometer === 'number' ? v.odometer + (ajuste ? a?.kmOffset || 0 : 0) : null;
 }
 
-// km "oficial" do ativo conforme a origem escolhida (rastreador, lançamentos, mescla ou engate, para carretas). Rastreador que
-// não informa km cai nos lançamentos (abastecimento, OS, leitura manual); sem nenhum dos dois, 0.
+/**
+ * Km "oficial" do ativo. Odômetro único (decisão do usuário em 08/12/2026): o km do veículo é o que o servidor calcula
+ * (`s.odometers`, de GET /odometro) — última leitura aceita de qualquer módulo + o que o rastreador andou, ou o painel
+ * (CAN) — e é o mesmo em todas as telas; sem odômetro no servidor, 0. Carreta por engate soma o km dos cavalos enquanto
+ * engatada. Horímetro (máquinas) ainda não está no odômetro único: segue a origem escolhida no ativo.
+ */
 export function assetKm(s: any, assetId: string): number {
   const a = s.assets.find((x: any) => x.id === assetId);
   if (a?.kmSource === 'engate') return trailerKm(s, assetId, (id) => assetKm(s, id));
+  if (a?.meter !== 'horimetro') return s.odometers?.[assetId]?.km ?? 0;
+  return horimetroDoAtivo(s, a, assetId);
+}
+
+// horímetro conforme a origem escolhida (rastreador, lançamentos ou mescla); rastreador que não informa cai nos lançamentos
+function horimetroDoAtivo(s: any, a: any, assetId: string): number {
   const v = s.vehicles[assetId];
   // origem "rastreador" usa o valor do aparelho como veio; a mescla soma o ajuste do ativo (como antes)
   const tracker = kmDoRastreador(a, v, a?.kmSource !== 'rastreador');

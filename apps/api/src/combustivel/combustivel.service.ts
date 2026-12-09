@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { OdometroService } from '../odometro/odometro.service';
 import { SettingsService } from '../settings/settings.service';
-import { type AbastecimentoRow, AbastecimentosRepository } from './abastecimentos.repository';
+import { type AbastecimentoInput, type AbastecimentoRow, AbastecimentosRepository } from './abastecimentos.repository';
 
 const DIA = 86_400_000;
 
@@ -54,7 +55,23 @@ export class CombustivelService {
   constructor(
     private readonly repo: AbastecimentosRepository,
     private readonly settings: SettingsService,
+    private readonly odometro: OdometroService,
   ) {}
+
+  /** Grava o abastecimento e o km dele no odômetro único do veículo (fora da tolerância vira pendência do gestor). */
+  async salvar(clientId: string, a: AbastecimentoInput, id: string | null) {
+    const r = id ? await this.repo.atualizar(clientId, id, a) : await this.repo.criar(clientId, a);
+    if (r && typeof r === 'object') {
+      await this.odometro.registrarDoModulo(clientId, { assetId: r.asset_id, km: Number(r.odometro), lidaEm: r.ts, origem: 'abastecimento', refId: r.id, autor: r.posto });
+    }
+    return r;
+  }
+
+  async remover(clientId: string, id: string): Promise<boolean> {
+    if (!(await this.repo.delete(clientId, id))) return false;
+    await this.odometro.removerDoModulo(clientId, 'abastecimento', id);
+    return true;
+  }
 
   async tolerancias(clientId: string): Promise<Tolerancias> {
     const [tolLitrosPct, tolValorRs, tolDataDias, exigirMesmoPosto, tolKmRastreador, saltoKmSuspeito] = await Promise.all([

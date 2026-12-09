@@ -282,16 +282,4 @@ export class ManutencaoRepository {
       return fn();
     });
   }
-
-  /** Km atual do ativo: o maior odômetro conhecido (último abastecimento ou última OS). */
-  async kmAtual(clientId: string, assetId: string): Promise<number> {
-    const { rows } = await this.pool.query<{ km: string | null }>(
-      `select greatest(
-         (select max(odometro) from abastecimentos where client_id = $1 and asset_id = $2),
-         (select max(odometro) from ordens_servico where client_id = $1 and asset_id = $2)
-       ) as km`,
-      [clientId, assetId],
-    );
-    return rows[0]?.km ? Number(rows[0].km) : 0;
-  }
 }

@@ -25,7 +25,7 @@ export function estadoInicial() {
       pricePerAccess: 5, clientName: '', erp: 'nenhum',
     },
     groups: [], operations: [], drivers: [], assets: [], fences: [], rules: [], commandDefs: COMMAND_DEFS.map((c) => ({ ...c })), vehicles: {}, history: {},
-    events: [], alerts: [], commands: [], plans: [], workOrders: [], maintItems: [], maintStatus: [], odometers: {}, fuelings: [], fines: [], checklistTemplates: [], checklistResponses: [],
+    events: [], alerts: [], commands: [], plans: [], workOrders: [], maintItems: [], maintStatus: [], odometers: {}, odometerPending: [], fuelings: [], fines: [], checklistTemplates: [], checklistResponses: [],
     staff: [], respondentGroups: [], trips: [], matrices: [], gateLog: [], tripStats: {}, fenceVisits: [], tripsV2: true, tripConfig: { patioTrigger: 'rastreador' },
     journey: [], campaigns: [], accessLog: [], rankCfg: { types: {}, custom: [], limit: 100, limitPeriod: 'mes' },
     fuelGoals: { company: { kml: 0, budget: 0 }, operations: {}, groups: {} }, fuelCfg: { ocr: false }, eventWeights: {}, ruleHits: {},

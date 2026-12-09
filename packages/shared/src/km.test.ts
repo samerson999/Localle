@@ -27,29 +27,32 @@ describe('kmDoRastreador', () => {
   });
 });
 
-describe('assetKm', () => {
+describe('assetKm — odômetro único (08/12/2026)', () => {
   const abastecimento = { assetId: 'a1', ts: 1, odometer: 80200 };
 
-  it('origem rastreador com CAN: o número do painel', () => {
-    expect(assetKm(base({}, { odometer: null, odoPainel: 81000 }, { fuelings: [abastecimento] }), 'a1')).toBe(81000);
+  it('veículo: o odômetro do servidor, qualquer que seja a origem antiga escolhida no ativo', () => {
+    const odometers = { a1: { km: 81234.5 } };
+    for (const kmSource of ['rastreador', 'manual', 'mescla']) {
+      expect(assetKm(base({ kmSource, kmOffset: 45000 }, { odometer: 500, odoPainel: 90000 }, { fuelings: [abastecimento], odometers }), 'a1')).toBe(81234.5);
+    }
   });
 
-  it('origem rastreador sem km do aparelho: o último lançamento, não 0', () => {
-    expect(assetKm(base({}, { odometer: null, odoPainel: null }, { fuelings: [abastecimento] }), 'a1')).toBe(80200);
+  it('veículo sem odômetro no servidor: 0 — lançamento local e ajuste antigo não viram km', () => {
+    expect(assetKm(base({ kmSource: 'mescla', kmOffset: 45000 }, { odometer: 500 }, { fuelings: [abastecimento] }), 'a1')).toBe(0);
   });
 
-  it('mescla sem km do aparelho: o ajuste da instalação não vira km (antes dava 45.000 parado para sempre)', () => {
-    const s = base({ kmSource: 'mesclado', kmOffset: 45000 }, { odometer: null, odoPainel: null }, { fuelings: [abastecimento] });
-    expect(assetKm(s, 'a1')).toBe(80200);
+  it('carreta por engate: soma o km do cavalo enquanto engatada', () => {
+    const s = {
+      assets: [{ id: 'cav', meter: 'km' }, { id: 'car', meter: 'km', kmSource: 'engate', kmBase: 100 }],
+      vehicles: {}, fuelings: [], workOrders: [], odometers: { cav: { km: 10_500 } },
+      couplings: [{ id: 'e1', tractorId: 'cav', items: ['car'], from: 1, kmFrom: 10_000 }],
+    };
+    expect(assetKm(s, 'car')).toBe(600);
   });
 
-  it('mescla com CAN: o maior entre painel e lançamento', () => {
-    expect(assetKm(base({ kmSource: 'mesclado', kmOffset: 45000 }, { odometer: null, odoPainel: 81000 }, { fuelings: [abastecimento] }), 'a1')).toBe(81000);
-  });
-
-  it('integração antiga sem mudança: rastreador cru, mescla com ajuste', () => {
-    expect(assetKm(base({ kmOffset: 1000 }, { odometer: 500 }), 'a1')).toBe(500);
-    expect(assetKm(base({ kmSource: 'mesclado', kmOffset: 1000 }, { odometer: 500 }), 'a1')).toBe(1500);
+  it('horímetro segue a origem do ativo: rastreador, ou o último lançamento quando o aparelho não informa', () => {
+    expect(assetKm(base({ meter: 'horimetro' }, { hourmeter: 1200 }), 'a1')).toBe(1200);
+    expect(assetKm(base({ meter: 'horimetro' }, { hourmeter: null }, { fuelings: [{ assetId: 'a1', ts: 1, odometer: 900 }] }), 'a1')).toBe(900);
   });
 });
 

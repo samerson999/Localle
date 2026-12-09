@@ -24,6 +24,8 @@ import { AUDIT_LABEL, fieldLabel, auditEntry } from '@localle/shared/audit';
 import { setDriver, linksOf, LINK_SOURCE, DRIVER_PARAMS, effectiveLink, driverConflicts, ackConflict } from '../lib/driverLinks';
 import { LIFECYCLE, lifeOf, setLifecycle, unlinkTracker, opAssets } from '../lib/assetLifecycle';
 import { ModelosVeiculo } from '../components/ativos/ModelosVeiculo';
+import { OdometroAtivo } from '../components/ativos/OdometroAtivo';
+import { ORIGEM_ODOMETRO } from '../lib/odometroApi';
 import { RetiredToggle } from '../components/RetiredToggle';
 import { mascaraValida, MENSAGEM_INVALIDA } from '../lib/mascaras';
 import { DOC_TYPES, docTypesFor, docLabel, docState, docWhen, worstDoc, DOC_PARAMS, DRIVER_DOC_PARAMS, type DocState } from '@localle/shared/assetDocs';
@@ -61,9 +63,6 @@ export default function Ativos() {
   );
 }
 
-const KM_SOURCE: Record<string, string> = { rastreador: 'Rastreador', manual: 'Lançamentos', mescla: 'Mescla', engate: 'Engates' };
-// odômetro calculado no servidor (08/12/2026): de onde veio a base que o rastreador soma
-const ORIGEM_ODOMETRO: Record<string, string> = { instalacao: 'Km da instalação + rastreador', cadastro: 'Km do cadastro + rastreador', os: 'Km da última OS + rastreador' };
 
 function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
   const s = useStoreData();
@@ -81,8 +80,8 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
   const t = q.trim().toLowerCase();
   const driver = (id: string) => s.drivers.find((d: any) => d.id === id)?.name || '';
   const tipos = tiposDoCliente((s.catalogoAtivos || CATALOGO_VAZIO).tipos);
-  // odômetro calculado no servidor; ativo sem base (nem km inicial nem OS com km) segue no cálculo antigo do navegador
-  const odometroDe = (a: any) => s.odometers?.[a.id]?.km ?? assetKm(s, a.id);
+  // odômetro único do servidor; carreta por engate soma o dos cavalos; sem odômetro, vazio (nunca 0)
+  const odometroDe = (a: any) => (a.kmSource === 'engate' ? assetKm(s, a.id) : s.odometers?.[a.id]?.km ?? null);
   const list = all.filter((a: any) => (!tipo || tipoDoAtivo(a) === tipo) && (!grupo || (a.groupIds || []).includes(grupo)) && (!noTracker || !a.tracker) && (!docDue || docAlert(a)) && (!t || [a.name, a.plate, a.apelido, a.brand, a.model, driver(a.driverId), a.tracker?.imei].some((x) => (x || '').toLowerCase().includes(t))));
   // só grupos com algum ativo da lista: grupo vazio não filtra nada
   const gruposEmUso = s.groups.filter((g: any) => all.some((a: any) => (a.groupIds || []).includes(g.id))).map((g: any) => ({ value: g.id, label: g.name }));
@@ -142,7 +141,7 @@ function AssetList({ onOpen }: { onOpen: (a: any) => void }) {
               <span>{a.brand} {a.model}{a.year && <span className="text-ink-2 num"> · {a.year}</span>}</span>,
               <span className="text-ink-2">{group(a) || '—'}</span>,
               a.meter === 'horimetro' ? <Num value={s.vehicles[a.id]?.hourmeter} digits={1} unit="h" size="body" /> : km != null ? <Num value={km} unit="km" size="body" /> : <span className="text-ink-3">—</span>,
-              <span className="text-small text-ink-2">{a.meter === 'nenhum' ? '—' : odo ? ORIGEM_ODOMETRO[odo.origin] : KM_SOURCE[a.kmSource] || '—'}</span>,
+              <span className="text-small text-ink-2">{a.meter !== 'km' ? '—' : a.kmSource === 'engate' ? 'Engates' : odo ? <>{ORIGEM_ODOMETRO[odo.origin as keyof typeof ORIGEM_ODOMETRO]}{odo.pending ? <span className="block text-warn-ink">{odo.pending === 1 ? '1 leitura para conferir' : `${odo.pending} leituras para conferir`}</span> : null}</> : 'Sem odômetro'}</span>,
               d ? <DocStatus d={d} /> : <span className="text-ink-3">—</span>,
               d ? <span className="text-small text-ink-2">{docLabel(d)}</span> : <span className="text-ink-3">—</span>,
               a.tracker ? <span className="text-small">{a.tracker.model}</span> : <span className="text-small text-ink-2">Sem rastreador</span>,
@@ -305,7 +304,10 @@ function AssetForm({ a, setA }: any) {
   };
   const specs = Object.entries<string>(a.specs || {});
   // abas do cadastro: identificação, ficha, uso/operação, documentos, rastreador e (ativo já salvo) histórico
-  const [aba, setAba] = useState('dados');
+  // ?ficha=operacao: o "Precisa de você" abre a ficha já no odômetro (leitura para conferir)
+  const [params, setParams] = useSearchParams();
+  const [aba, setAba] = useState(() => params.get('ficha') || 'dados');
+  useEffect(() => { if (params.get('ficha')) setParams((cur) => { const n = new URLSearchParams(cur); n.delete('ficha'); return n; }, { replace: true }); }, []);
   const abas = [
     { key: 'dados', label: 'Dados' },
     { key: 'ficha', label: isV ? 'Ficha técnica' : 'Campos' },
@@ -407,20 +409,24 @@ function AssetForm({ a, setA }: any) {
             </div>
         </div>}
         {aba === 'operacao' && <div className="flex flex-col gap-group">
-            {a.meter !== 'nenhum' && (
+            {/* carreta escolhe entre engates e rastreador próprio; horímetro ainda segue a origem escolhida no ativo */}
+            {(a.kind === 'implemento' || a.meter === 'horimetro') && (
               <div className="flex flex-col gap-2">
                 <span className="text-small font-semibold">Origem da {a.meter === 'horimetro' ? 'leitura do horímetro' : 'quilometragem'}</span>
                 <span className="text-small text-ink-2">Alimenta os gatilhos de manutenção, metas de combustível e relatórios.</span>
                 <div className="grid md:grid-cols-3 gap-2">
-                  {(a.kind === 'implemento' ? [['engate', 'Engates', 'Soma o km dos cavalos enquanto ela esteve engatada'], ['rastreador', 'Rastreador próprio', 'Quando a carreta tem rastreador']] : [['rastreador', 'Rastreador', a.meter === 'horimetro' ? 'Horímetro do rastreador (ignição/CAN) em tempo real' : 'Odômetro GPS/CAN em tempo real'], ['manual', 'Lançamentos', 'Abastecimentos, checklists e OS'], ['mescla', 'Mescla', 'Rastreador corrigido pelos lançamentos']]).map(([k, l, d]) => (
+                  {(a.kind === 'implemento' ? [['engate', 'Engates', 'Soma o km dos cavalos enquanto ela esteve engatada'], ['rastreador', 'Rastreador próprio', 'Quando a carreta tem rastreador: usa o odômetro do veículo']] : [['rastreador', 'Rastreador', 'Horímetro do rastreador (ignição/CAN) em tempo real'], ['manual', 'Lançamentos', 'Abastecimentos, checklists e OS'], ['mescla', 'Mescla', 'Rastreador corrigido pelos lançamentos']]).map(([k, l, d]) => (
                     <ChoiceCard key={k} checked={a.kmSource === k} onSelect={() => set('kmSource', k)} title={l} description={d} />
                   ))}
                 </div>
-                {/* o mesmo kmOffset serve aos dois medidores: em assetKm (shared/km.ts) ele soma à leitura do rastreador, que é o horímetro quando meter = horimetro */}
-                {a.kmSource === 'mescla' && <Field label={a.meter === 'horimetro' ? 'Ajuste do horímetro do rastreador (h)' : 'Ajuste do odômetro do rastreador (km)'} className="max-w-xs"
-                  hint={a.meter === 'horimetro' ? 'Diferença entre o horímetro do painel da máquina e o do rastreador. Na mescla, vale o maior entre rastreador ajustado e último lançamento.' : 'Diferença entre o painel do veículo e o rastreador. Na mescla, vale o maior entre rastreador ajustado e último lançamento.'}><Input type="number" min={-9999999} value={a.kmOffset} onChange={(e) => set('kmOffset', e.target.value)} /></Field>}
+                {/* kmOffset só vale para o horímetro: o km de veículo é o odômetro único do servidor (OdometroAtivo) */}
+                {a.meter === 'horimetro' && a.kmSource === 'mescla' && <Field label="Ajuste do horímetro do rastreador (h)" className="max-w-xs"
+                  hint="Diferença entre o horímetro do painel da máquina e o do rastreador. Na mescla, vale o maior entre rastreador ajustado e último lançamento."><Input type="number" min={-9999999} value={a.kmOffset} onChange={(e) => set('kmOffset', e.target.value)} /></Field>}
               </div>
             )}
+            {a.meter === 'km' && (a.kind !== 'implemento' || a.kmSource === 'rastreador') && (isRealAsset(a)
+              ? <OdometroAtivo assetId={a.id} />
+              : <p className="text-small text-ink-2">Salve o ativo para informar o odômetro. Com rastreador, o km anotado na instalação já vira o odômetro.</p>)}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-field">
               {isV && <Field label="Meta de consumo (km/L)"><Input type="number" step="0.1" value={a.fuelGoal} onChange={(e) => set('fuelGoal', e.target.value)} /></Field>}
               {isV && <Field label="Teto mensal combustível (R$)"><Input type="number" value={a.fuelBudget} onChange={(e) => set('fuelBudget', e.target.value)} /></Field>}

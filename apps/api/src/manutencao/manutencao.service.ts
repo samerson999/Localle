@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { OdometroRepository } from '../odometro/odometro.repository';
+import { OdometroService } from '../odometro/odometro.service';
 import { SettingsService } from '../settings/settings.service';
-import { ManutencaoRepository, type OsRow, type PlanoRow } from './manutencao.repository';
+import { ManutencaoRepository, type OsInput, type OsRow, type PlanoRow } from './manutencao.repository';
 
 const DIA = 86_400_000;
 
@@ -36,15 +37,24 @@ export class ManutencaoService {
     private readonly repo: ManutencaoRepository,
     private readonly settings: SettingsService,
     private readonly odometro: OdometroRepository,
+    private readonly leituras: OdometroService,
   ) {}
 
   /**
-   * Plano antigo (só a API pública /v1 lê): o maior entre o odômetro calculado (base + rastreador) e o maior km lançado
-   * (abastecimento/OS) — antes só os lançamentos contavam e a preventiva por km não andava sem abastecimento lançado.
+   * Grava a OS e a leitura do odômetro que ela traz (o km da OS entra no odômetro único do veículo); OS cancelada ou sem
+   * km tira a leitura que ela tinha dado.
    */
+  async salvarOs(clientId: string, o: OsInput, id: string | null): ReturnType<ManutencaoRepository['salvarOs']> {
+    const r = await this.repo.salvarOs(clientId, o, id);
+    if (!r || typeof r !== 'object') return r;
+    if (r.odometro === null || r.status === 'cancelada') await this.leituras.removerDoModulo(clientId, 'os', r.id);
+    else await this.leituras.registrarDoModulo(clientId, { assetId: r.asset_id, km: Number(r.odometro), lidaEm: r.liberada_em ?? r.aberta_em, origem: 'os', refId: r.id });
+    return r;
+  }
+
+  /** Plano antigo (só a API pública /v1 lê): o odômetro único do veículo; sem odômetro, 0. */
   async kmAtual(clientId: string, assetId: string): Promise<number> {
-    const [o, lancado] = await Promise.all([this.odometro.atual(clientId, [assetId]), this.repo.kmAtual(clientId, assetId)]);
-    return Math.max(o.get(assetId)?.km ?? 0, lancado);
+    return (await this.odometro.atual(clientId, [assetId])).get(assetId)?.km ?? 0;
   }
 
   async statusDoPlano(clientId: string, plano: PlanoRow, assetId: string, agora = new Date()): Promise<StatusPlanoAtivo> {

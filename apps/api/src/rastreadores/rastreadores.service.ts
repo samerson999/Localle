@@ -15,6 +15,7 @@ import { PG_POOL } from '../db/pg-pool.provider';
 import type { Queryable } from '../db/queryable';
 import { withTransaction } from '../db/with-transaction';
 import { TraccarClient } from '../ingest/traccar-client';
+import { OdometroService } from '../odometro/odometro.service';
 import type { InstalacaoEntity } from './instalacao.entity';
 import { InstalacoesRepository } from './instalacoes.repository';
 import type { RastreadorEntity } from './rastreador.entity';
@@ -62,6 +63,7 @@ export class RastreadoresService {
     private readonly traccar: TraccarClient,
     private readonly modelos: RastreadorModelosRepository,
     private readonly aparelhos: TraccarAparelhosService,
+    private readonly odometro: OdometroService,
   ) {}
 
   /**
@@ -152,8 +154,9 @@ export class RastreadoresService {
       throw new BadRequestException('Em veículo, a tag só pode ser instalada como backup');
     }
 
+    let instalada: InstalacaoEntity;
     try {
-      return await withTransaction(this.pool, async (client) => {
+      instalada = await withTransaction(this.pool, async (client) => {
         if (!(await this.vinculos.vigenteDoCliente(clientId, rastreadorId, client))) {
           throw new NotFoundException('Rastreador não está vinculado a este cliente');
         }
@@ -195,6 +198,11 @@ export class RastreadoresService {
       }
       throw err;
     }
+    // o km anotado pelo técnico entra no odômetro do veículo (a troca de principal/backup copia o km e não passa aqui)
+    if (instalada.km_inicial !== null) {
+      await this.odometro.registrarDoModulo(clientId, { assetId: data.assetId, km: Number(instalada.km_inicial), lidaEm: instalada.instalado_em, origem: 'instalacao', refId: instalada.id, autor: instalada.tecnico });
+    }
+    return instalada;
   }
 
   /**

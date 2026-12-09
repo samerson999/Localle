@@ -6,6 +6,7 @@ import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermission } from '../permissions/require-permission.decorator';
 import { type Agenda, ChecklistRepository, type ModeloInput, type ModeloRow, type Pergunta, type RespostaInput, type RespostaRow, TIPOS_AGENDA, TIPOS_PERGUNTA } from './checklist.repository';
 import { Modulo } from '../auth/modulo.guard';
+import { OdometroService } from '../odometro/odometro.service';
 
 function parseAgenda(v: unknown): Agenda {
   const a = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
@@ -99,11 +100,25 @@ export function conferir(modelo: ModeloRow, r: RespostaInput): number {
   return flags;
 }
 
+/** Km informado na primeira pergunta do tipo `km` respondida com número (vira leitura do odômetro do veículo). */
+export function kmDaResposta(modelo: ModeloRow, r: Pick<RespostaInput, 'respostas'>): number | null {
+  for (const q of modelo.perguntas) {
+    if (q.type !== 'km') continue;
+    const v = r.respostas[q.id]?.value;
+    const km = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN;
+    if (Number.isFinite(km) && km >= 0 && km <= 10_000_000) return km;
+  }
+  return null;
+}
+
 @Controller('checklist')
 @UseGuards(PermissionsGuard)
 @Modulo('checklist')
 export class ChecklistController {
-  constructor(private readonly repo: ChecklistRepository) {}
+  constructor(
+    private readonly repo: ChecklistRepository,
+    private readonly odometro: OdometroService,
+  ) {}
 
   @Get('modelos')
   @RequirePermission('checklist.ver')
@@ -149,6 +164,8 @@ export class ChecklistController {
     if (out === 'modelo_invalido') throw new NotFoundException('Modelo não encontrado');
     if (out === 'motorista_invalido') throw new BadRequestException('Motorista não encontrado');
     if (out === 'ativo_invalido') throw new BadRequestException('Ativo não encontrado');
+    const km = out.asset_id ? kmDaResposta(modelo, r) : null;
+    if (km !== null) await this.odometro.registrarDoModulo(clientId, { assetId: out.asset_id!, km, lidaEm: out.finalizado_em, origem: 'checklist', refId: out.id, autor: out.respondente });
     return out;
   }
 }

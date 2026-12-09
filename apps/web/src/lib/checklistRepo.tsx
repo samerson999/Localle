@@ -1,6 +1,5 @@
 import React, { createContext, useContext } from 'react';
 import { useStore, useStoreData } from './store';
-import { registerOdometer } from './odometer';
 import { removerModeloChecklist, responderChecklist, salvarModeloChecklist } from './localleApi';
 import { people as localPeople, localBi, validateLocal, personOf, ChecklistBi } from '@localle/shared/checklist';
 import { uid, toInputDT } from '@localle/shared/utils';
@@ -39,9 +38,8 @@ function useLocal(): CkRepo {
       const err = validateLocal(tpl, answers); if (err) return err;
       const a = { ...answers };
       tpl.questions.filter((q: any) => q.type === 'datahora').forEach((q: any) => (a[q.id] = { value: toInputDT(Date.now()) }));
+      // o km da pergunta "km" entra no odômetro único pelo servidor, ao gravar a resposta
       try { await responderChecklist({ templateId, personId, assetId, startedAt, finishedAt: Date.now(), answers: a }); } catch (e: any) { return e.message || String(e); }
-      const kmQ = tpl.questions.find((q: any) => q.type === 'km' && a[q.id]?.value);
-      if (kmQ && assetId) registerOdometer(assetId, +a[kmQ.id].value, 'checklist', localPeople(s).find((p: any) => p.id === personId)?.name);
       return '';
     },
     bi: async (from, to) => localBi(s, from, to),

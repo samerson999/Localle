@@ -12,7 +12,7 @@ import { indicationState, indicationDue, notifiedEstimated } from '@localle/shar
 import { docState, docLabel, docWhen, DRIVER_DOC_PARAMS } from '@localle/shared/assetDocs';
 
 export interface NeedItem {
-  id: string; kind: 'os' | 'pneu' | 'veiculo' | 'multa' | 'documento'; title: string; detail?: string; since?: number; to: string;
+  id: string; kind: 'os' | 'pneu' | 'veiculo' | 'multa' | 'documento' | 'odometro'; title: string; detail?: string; since?: number; to: string;
   /** Ocorrência de veículo: abre o detalhe na central (encerrar com desfecho), não outra tela. */
   occ?: { assetId: string; reason: CritReason };
 }
@@ -42,8 +42,10 @@ export function useNeedsYou(): NeedItem[] {
     if (s.revenda.modules.ativos) for (const a of opAssets(s, false)) for (const d of a.documents || []) { const st = docState(d); if (st === 'vencido' || st === 'critico') out.push({ id: 'doc' + d.id, kind: 'documento', title: `${docLabel(d)} ${st === 'vencido' ? 'vencido' : 'vencendo'} · ${a.name}`, detail: `${docWhen(d)} (${new Date(d.due + 'T12:00').toLocaleDateString('pt-BR')})`, to: `/ativos?ativo=${a.id}` }); }
     // motoristas: CNH e exame toxicológico (C, D, E) vencidos ou nos últimos dias
     if (s.revenda.modules.ativos) for (const m of s.drivers) for (const [k, label, fem] of [['cnhDue', 'CNH', true], ['toxDue', 'Exame toxicológico', false]] as const) { if (!m[k] || (k === 'toxDue' && !/^[CDE]/.test(m.cnhCat))) continue; const d = { due: m[k] }, st = docState(d, Date.now(), DRIVER_DOC_PARAMS); if (st === 'vencido' || st === 'critico') out.push({ id: `dr${k}${m.id}`, kind: 'documento', title: `${label} ${st === 'vencido' ? (fem ? 'vencida' : 'vencido') : 'vencendo'} · ${m.name}`, detail: docWhen(d), to: '/ativos?aba=motoristas' }); }
+    // odômetro único: km informado que fugiu do odômetro (salto ou km voltando) espera o gestor aceitar ou descartar
+    if (s.revenda.modules.ativos) for (const l of s.odometerPending || []) { const a = s.assets.find((x: any) => x.id === l.assetId); if (a) out.push({ id: 'od' + l.id, kind: 'odometro', title: `Conferir km · ${a.name}`, detail: `${l.km.toLocaleString('pt-BR')} km informado · ${l.reason || ''}`.replace(/ · $/, ''), since: l.at, to: `/ativos?ativo=${a.id}&ficha=operacao` }); }
     return out;
-  }, [s.maintStatus, s.workOrders, s.tires, s.vehicles, s.fines, s.assets, s.drivers]);
+  }, [s.maintStatus, s.workOrders, s.tires, s.vehicles, s.fines, s.assets, s.drivers, s.odometerPending]);
   return useMemo(() => [...vehicles, ...rest], [vehicles, rest]);
 }
 
@@ -54,6 +56,7 @@ export const NEED_KINDS: { kind: NeedItem['kind']; label: string; icon: IconName
   { kind: 'pneu', label: 'Pneus', icon: 'pneus' },
   { kind: 'multa', label: 'Multas', icon: 'multas' },
   { kind: 'documento', label: 'Documentos', icon: 'calendario' },
+  { kind: 'odometro', label: 'Odômetro', icon: 'odometro' },
 ];
 export const needIcon = (k: NeedItem['kind']) => NEED_KINDS.find((x) => x.kind === k)?.icon || 'alerta';
 

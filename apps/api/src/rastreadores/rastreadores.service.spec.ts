@@ -18,6 +18,10 @@ import type { ModeloDados } from './rastreador-modelos.repository';
 import { TraccarAparelhosRepository } from './traccar-aparelhos.repository';
 import { TraccarAparelhosService, type PreviaModelo } from './traccar-aparelhos.service';
 import { parseUpdateRastreador } from './dto/update-rastreador.dto';
+import { OdometroRepository } from '../odometro/odometro.repository';
+import { OdometroService } from '../odometro/odometro.service';
+import { SettingsRepository } from '../settings/settings.repository';
+import { SettingsService } from '../settings/settings.service';
 
 /**
  * Cobre a camada de aplicação de rastreadores/SIM cards que nasceu junto com este módulo (antes só
@@ -96,7 +100,7 @@ describe('RastreadoresService', () => {
     }
   }
   const aparelhos = new AparelhosDeTeste(new TraccarAparelhosRepository(pool), modelosRepo, modelos, traccar, audit);
-  const service = new RastreadoresService(rastreadoresRepo, simCardsRepo, instalacoesRepo, vinculosRepo, assetsRepo, audit, pool, traccar, modelosRepo, aparelhos);
+  const service = new RastreadoresService(rastreadoresRepo, simCardsRepo, instalacoesRepo, vinculosRepo, assetsRepo, audit, pool, traccar, modelosRepo, aparelhos, new OdometroService(new OdometroRepository(pool), new SettingsService(new SettingsRepository(pool), pool)));
   // modelo de teste com identificador livre: os testes antigos usam IMEI aleatório em hexadecimal
   const sufixo = randomUUID().slice(0, 8);
   let modeloTeste: string;

@@ -5,6 +5,7 @@ import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermission } from '../permissions/require-permission.decorator';
 import { GATILHOS, ManutencaoRepository, type OsInput, type OsItemInput, type OsRow, type PlanoInput, STATUS_OS, TIPOS_OS } from './manutencao.repository';
 import { ItensRepository, type ItemInput, TIPOS_ITEM } from './itens.repository';
+import { ManutencaoService } from './manutencao.service';
 import { MarcosService } from './marcos.service';
 import { type PlanoModeloInput, PlanosModeloRepository } from './planos-modelo.repository';
 import { Modulo } from '../auth/modulo.guard';
@@ -142,6 +143,7 @@ export class ManutencaoController {
     private readonly itens: ItensRepository,
     private readonly planos: PlanosModeloRepository,
     private readonly marcos: MarcosService,
+    private readonly service: ManutencaoService,
   ) {}
 
   // ---------- catálogo de itens (peças e serviços)
@@ -231,12 +233,12 @@ export class ManutencaoController {
   @Post('os')
   @RequirePermission('manutencao.editar')
   async criarOs(@ClientId() clientId: string, @Body() body: unknown) {
-    return tratarOs(await this.repo.salvarOs(clientId, parseOs(body), null));
+    return tratarOs(await this.service.salvarOs(clientId, parseOs(body), null));
   }
 
   @Put('os/:id')
   @RequirePermission('manutencao.editar')
   async atualizarOs(@ClientId() clientId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return tratarOs(await this.repo.salvarOs(clientId, parseOs(body), id));
+    return tratarOs(await this.service.salvarOs(clientId, parseOs(body), id));
   }
 }
