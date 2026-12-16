@@ -42,6 +42,7 @@ function Lancamentos() {
   const assets = useStore((s) => s.assets);
   const drivers = useStore((s) => s.drivers);
   const [open, setOpen] = useState(false);
+  const [editando, setEditando] = useState<any>(null);
   const [aid, setAid] = useState('');
   const podeEditar = usePode('combustivel.editar');
   useMobilePageAction({ label: 'Lançar abastecimento', icon: 'mais', permissao: 'combustivel.editar', onClick: () => setOpen(true) });
@@ -50,28 +51,33 @@ function Lancamentos() {
   return (
     <>
       <Card title="Abastecimentos" icon="combustivel" actions={<div className="flex flex-wrap gap-2 max-md:w-full"><div className="w-48 max-md:w-full"><SearchSelect aria-label="Veículo" value={aid} onChange={setAid} placeholder="Todos os veículos" options={assets.filter((a: any) => a.kind === 'veiculo').map((a: any) => ({ value: a.id, label: a.name }))} /></div>{podeEditar && <Button onClick={() => setOpen(true)} className="max-md:hidden"><Icon name="mais" size={16} />Lançar abastecimento</Button>}</div>}>
-        <Table minWidth={980} align={['left', 'left', 'left', 'right', 'right', 'right', 'right', 'left', 'left']}
+        <Table minWidth={980} align={['left', 'left', 'left', 'right', 'right', 'right', 'right', 'left', 'left', ...(podeEditar ? ['right' as const] : [])]}
           emptyState={<EmptyState illustration="ilu-combustivel" layout="row" title="Nenhum abastecimento lançado" detail={aid ? 'Este veículo ainda não tem abastecimentos. Troque o veículo ou lance um abastecimento.' : 'Lance o primeiro abastecimento para acompanhar consumo e gasto.'} />}
-          head={['Data', 'Veículo', 'Motorista', 'Km', 'Litros', 'Valor', 'R$/L', 'Posto', 'Nota']} rows={list.map((f: any) => {
+          head={['Data', 'Veículo', 'Motorista', 'Km', 'Litros', 'Valor', 'R$/L', 'Posto', 'Nota', ...(podeEditar ? [''] : [])]} rows={list.map((f: any) => {
           const st = nfStatus(f);
-          return [<span className="num whitespace-nowrap">{fmtDT(f.ts)}</span>, <AssetName name={n(f.assetId)} />, drivers.find((d: any) => d.id === f.driverId)?.name || '—', <span><Num value={f.odometer} size="body" />{Math.abs(kmDiff(f) ?? 0) > FUEL_PARAMS.tolKm && <span className="block text-caption text-loss-ink num">rastreador {num(f.kmTracker)} km</span>}</span>, <Num value={f.liters} digits={2} size="body" />, <Num value={f.total} prefix="R$" digits={2} size="body" />, <Num value={f.pricePerL} prefix="R$" digits={2} size="body" />, <span className="text-small">{f.station}</span>, <StatusDot kind={NF_DOT[st].kind} label={NF_DOT[st].label} />];
+          return [<span className="num whitespace-nowrap">{fmtDT(f.ts)}</span>, <AssetName name={n(f.assetId)} />, drivers.find((d: any) => d.id === f.driverId)?.name || '—', <span><Num value={f.odometer} size="body" />{Math.abs(kmDiff(f) ?? 0) > FUEL_PARAMS.tolKm && <span className="block text-caption text-loss-ink num">rastreador {num(f.kmTracker)} km</span>}</span>, <Num value={f.liters} digits={2} size="body" />, <Num value={f.total} prefix="R$" digits={2} size="body" />, <Num value={f.pricePerL} prefix="R$" digits={2} size="body" />, <span className="text-small">{f.station}</span>, <StatusDot kind={NF_DOT[st].kind} label={NF_DOT[st].label} />, ...(podeEditar ? [<TextButton aria-label={`Editar abastecimento de ${fmtDT(f.ts)}`} onClick={() => setEditando(f)}>Editar</TextButton>] : [])];
         })} />
       </Card>
       {open && <FuelForm onClose={() => setOpen(false)} />}
+      {editando && <FuelForm atual={editando} onClose={() => setEditando(null)} />}
     </>
   );
 }
 
 // Lançamento com o mínimo de digitação: veículo, litros e valor. O km vem do rastreador quando houver;
 // motorista, combustível e posto vêm preenchidos do vínculo e do último abastecimento.
-function FuelForm({ onClose }: any) {
+// Com `atual`, edita o lançamento: abre com os valores gravados (nota, fotos e campos extras seguem
+// junto) e o km de referência é o abastecimento anterior a ele, não o último do veículo.
+function FuelForm({ atual, onClose }: { atual?: any; onClose: () => void }) {
   const s = useStoreData();
   const vehs = opAssets(s).filter((a: any) => a.kind === 'veiculo');
-  const lastOf = (assetId: string) => s.fuelings.filter((x: any) => x.assetId === assetId).reduce((m: any, x: any) => (!m || x.odometer > m.odometer ? x : m), null);
+  const lastOf = (assetId: string) => s.fuelings.filter((x: any) => x.assetId === assetId && (!atual || (x.id !== atual.id && x.ts < atual.ts))).reduce((m: any, x: any) => (!m || x.odometer > m.odometer ? x : m), null);
   const init = (assetId: string) => { const a = vehs.find((x: any) => x.id === assetId); const l = lastOf(assetId); const trk = a?.tracker && s.vehicles[assetId] ? Math.round(assetKm(s, assetId)) : ''; return { assetId, driverId: a?.driverId || '', ts: toInputDT(Date.now()), odometer: trk ? String(trk) : '', fromTracker: !!trk, kmTracker: trk || null, liters: '', total: '', fuel: l?.fuel || 'Diesel S10', station: l?.station || '', stationCnpj: l?.stationCnpj || '', photos: [] }; };
-  const [f, setF] = useState<any>(() => init(vehs[0]?.id));
+  const [f, setF] = useState<any>(() => atual ? { ...atual, ts: toInputDT(atual.ts), odometer: String(atual.odometer), liters: String(atual.liters), total: String(atual.total), kmTracker: atual.kmTracker ?? null, fromTracker: false, photos: atual.photos || [] } : init(vehs[0]?.id));
+  // na edição o veículo pode estar baixado (fora de opAssets): continua na lista para não sumir do campo
+  const vehOpts = atual && !vehs.some((a: any) => a.id === atual.assetId) ? [...vehs, ...s.assets.filter((a: any) => a.id === atual.assetId)] : vehs;
   const last = useMemo(() => lastOf(f.assetId), [f.assetId]);
-  const asset = vehs.find((a: any) => a.id === f.assetId);
+  const asset = vehOpts.find((a: any) => a.id === f.assetId);
   const price = +f.liters > 0 ? +f.total / +f.liters : 0;
   const odo = +f.odometer;
   const jump = FUEL_PARAMS.kmJumpMax;
@@ -79,23 +85,23 @@ function FuelForm({ onClose }: any) {
   const corr = f.kmTracker != null && odo ? odo - f.kmTracker : 0; // correção do km do rastreador, gravada no lançamento
   const kml = last && odo > last.odometer && +f.liters ? (odo - last.odometer) / +f.liters : 0;
   const goal = goalFor(s, asset);
-  const spent = monthSpend(s, (x) => x.assetId === f.assetId) + (+f.total || 0);
+  const spent = monthSpend(s, (x) => x.assetId === f.assetId && x.id !== atual?.id) + (+f.total || 0);
   const overBudget = asset?.fuelBudget && spent > asset.fuelBudget;
   const ok = !err && odo && +f.liters > 0 && +f.total > 0;
   const save = async () => {
     const { fromTracker, ...rest } = f;
     try { await salvarAbastecimento({ ...rest, ts: new Date(f.ts).getTime(), odometer: odo, liters: +f.liters, total: +f.total, pricePerL: +price.toFixed(3), station: f.station.trim(), stationCnpj: f.stationCnpj.trim() }); }
-    catch (e: any) { return toast('Não foi possível lançar: ' + (e.message || e), { tone: 'crit' }); }
+    catch (e: any) { return toast((atual ? 'Não foi possível salvar as alterações: ' : 'Não foi possível lançar: ') + (e.message || e), { tone: 'crit' }); }
     // o km entra no odômetro único pelo servidor; fora da tolerância fica para o gestor conferir
     const pendente = (useStore.getState().odometerPending || []).find((l: any) => l.assetId === f.assetId && l.origin === 'abastecimento' && l.km === odo);
     const detalhe = [overBudget && `O veículo passou do teto mensal indicativo (${brl(asset.fuelBudget)}).`, pendente && `O km informado não entrou no odômetro: ${pendente.reason}. O gestor confere em Precisa de você.`].filter(Boolean).join(' ');
-    toast('Abastecimento lançado.', detalhe ? { detail: detalhe } : {});
+    toast(atual ? 'Abastecimento atualizado.' : 'Abastecimento lançado.', detalhe ? { detail: detalhe } : {});
     onClose();
   };
   return (
-    <Modal open onClose={onClose} title="Lançar abastecimento" width="max-w-3xl" footer={<><Missing className="mr-auto self-center" items={[err ? 'corrigir o km' : !odo && 'o km do odômetro', !(+f.liters > 0) && 'os litros', !(+f.total > 0) && 'o valor total']} /><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button disabled={!ok} onClick={save}>Salvar abastecimento</Button></>}>
+    <Modal open onClose={onClose} title={atual ? 'Editar abastecimento' : 'Lançar abastecimento'} width="max-w-3xl" footer={<><Missing className="mr-auto self-center" items={[err ? 'corrigir o km' : !odo && 'o km do odômetro', !(+f.liters > 0) && 'os litros', !(+f.total > 0) && 'o valor total']} /><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button disabled={!ok} onClick={save}>{atual ? 'Salvar alterações' : 'Salvar abastecimento'}</Button></>}>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-field">
-        <Field label="Veículo"><SearchSelect value={f.assetId} onChange={(v) => setF({ ...init(v), liters: f.liters, total: f.total, photos: f.photos })} options={vehs.map((a: any) => ({ value: a.id, label: a.name }))} /></Field>
+        <Field label="Veículo"><SearchSelect value={f.assetId} onChange={(v) => setF(atual ? { ...f, assetId: v, kmTracker: null } : { ...init(v), liters: f.liters, total: f.total, photos: f.photos })} options={vehOpts.map((a: any) => ({ value: a.id, label: a.name }))} /></Field>
         <Field label="Litros"><Input type="number" step="0.01" inputMode="decimal" value={f.liters} onChange={(e) => setF({ ...f, liters: e.target.value })} /></Field>
         <Field label="Valor total (R$)"><Input type="number" step="0.01" inputMode="decimal" value={f.total} onChange={(e) => setF({ ...f, total: e.target.value })} /></Field>
         <Field label="Km atual" hint={f.kmTracker != null ? (corr ? `Rastreador marcava ${num(f.kmTracker)} km; correção de ${corr > 0 ? '+' : ''}${num(corr)} km fica registrada` : 'Lido do rastreador agora; corrija se o painel mostrar outro valor') : last ? `Último: ${num(last.odometer)} km` : 'Primeiro lançamento'}><Input type="number" value={f.odometer} aria-invalid={!!err} className={err ? '!border-crit' : ''} onChange={(e) => setF({ ...f, odometer: e.target.value, fromTracker: false })} /></Field>

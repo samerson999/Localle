@@ -6,7 +6,7 @@ import { OdometroRepository } from '../odometro/odometro.repository';
 import { OdometroService } from '../odometro/odometro.service';
 import { SettingsRepository } from '../settings/settings.repository';
 import { SettingsService } from '../settings/settings.service';
-import { AbastecimentosRepository } from './abastecimentos.repository';
+import { type AbastecimentoRow, AbastecimentosRepository } from './abastecimentos.repository';
 import { parseAbastecimento } from './combustivel.controller';
 import { CombustivelService } from './combustivel.service';
 
@@ -78,5 +78,29 @@ describe('combustível — abastecimentos, divergências pelo Setup e isolamento
     expect(await repo.atualizar(clientB, quarto.id, base())).toBe('ativo_invalido');
     expect(await repo.delete(clientB, quarto.id)).toBe(false);
     expect(await repo.delete(clientA, quarto.id)).toBe(true);
+  });
+
+  it('edição: corrige o lançamento original sem duplicar, preserva nota e campos extras e respeita o escopo de veículos', async () => {
+    const outro = (await pool.query<{ id: string }>("insert into assets (client_id, plate) values ($1, 'CMB2B33') returning id", [clientA])).rows[0].id;
+    const nf = { litros: 100, total: 605, data: '2026-11-10', cnpj: '11.222.333/0001-81', chave: null };
+    const orig = (await service.salvar(clientA, base({ ts: '2026-11-10T08:00:00Z', odometro: 200_000, nf, dados: { frota: 'F-12' } }), null)) as AbastecimentoRow;
+    const antes = (await repo.listar(clientA, new Date(0), new Date(), null)).length;
+
+    // escopo só com o outro veículo: o pedido cita um veículo visível, mas o registro original é de fora
+    const editado = base({ assetId: outro, ts: '2026-11-10T08:00:00Z', odometro: 200_050, litros: 98, total: 600, nf, dados: { frota: 'F-12' } });
+    expect(await service.salvar(clientA, editado, orig.id, new Set([outro]))).toBeNull();
+    expect(await service.remover(clientA, orig.id, new Set([outro]))).toBe(false);
+    expect(await repo.findOne(clientA, { id: orig.id })).toMatchObject({ asset_id: assetA, odometro: expect.anything() });
+    expect(Number((await repo.findOne(clientA, { id: orig.id }))!.litros)).toBe(100);
+
+    // com o veículo no escopo, corrige o mesmo registro
+    const r = (await service.salvar(clientA, base({ ts: '2026-11-10T08:00:00Z', odometro: 200_050, litros: 98, total: 600, posto: 'Posto Novo', nf, dados: { frota: 'F-12' } }), orig.id, new Set([assetA]))) as AbastecimentoRow;
+    expect(r).toMatchObject({ id: orig.id, posto: 'Posto Novo', dados: { frota: 'F-12' }, nf: { litros: 100, chave: null } });
+    expect([Number(r.litros), Number(r.odometro)]).toEqual([98, 200_050]);
+    expect((await repo.listar(clientA, new Date(0), new Date(), null)).length).toBe(antes);
+
+    // outro cliente não edita nem com o id certo; dado inválido não chega ao banco
+    expect(await service.salvar(clientB, base(), orig.id)).toBe('ativo_invalido');
+    expect(() => base({ litros: -1 })).toThrow(/litros/);
   });
 });

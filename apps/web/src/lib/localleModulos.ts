@@ -99,7 +99,7 @@ export function abastecimentoToFueling(a: any) {
   return {
     id: a.id, assetId: asset(a.asset_id), driverId: a.motorista_id || '', ts: Date.parse(a.ts), odometer: Number(a.odometro), liters: Number(a.litros), total: Number(a.total),
     pricePerL: a.preco_litro === null ? undefined : Number(a.preco_litro), fuel: a.combustivel, station: a.posto || '', stationCnpj: a.posto_cnpj || '',
-    kmTracker: a.km_rastreador === null ? undefined : Number(a.km_rastreador), nf: a.nf || undefined, photos: [], divergencias: a.divergencias || [],
+    kmTracker: a.km_rastreador === null ? undefined : Number(a.km_rastreador), nf: a.nf || undefined, photos: [], divergencias: a.divergencias || [], dados: a.dados || {},
   };
 }
 export function fuelingToAbastecimentoBody(f: any) {
@@ -107,6 +107,8 @@ export function fuelingToAbastecimentoBody(f: any) {
   return {
     assetId: assetBody(f.assetId), motoristaId: f.driverId || null, ts: new Date(f.ts).toISOString(), odometro: Number(f.odometer), litros: Number(f.liters), total: Number(f.total),
     precoLitro: num(f.pricePerL), combustivel: f.fuel || 'Diesel S10', posto: f.station || null, postoCnpj: f.stationCnpj || null, kmRastreador: num(f.kmTracker), nf,
+    // campos extras (importação) voltam como vieram: sem isso, editar o lançamento apagava `dados`
+    ...(f.dados ? { dados: f.dados } : {}),
   };
 }
 

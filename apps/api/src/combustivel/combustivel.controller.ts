@@ -6,6 +6,7 @@ import { RequirePermission } from '../permissions/require-permission.decorator';
 import { type AbastecimentoInput, type AbastecimentoRow, AbastecimentosRepository, type NotaFiscal } from './abastecimentos.repository';
 import { CombustivelService } from './combustivel.service';
 import { Modulo } from '../auth/modulo.guard';
+import { AtivosVisiveis } from '../escopo/ativos-visiveis.decorator';
 
 function parseNota(v: unknown): NotaFiscal | null {
   if (v === undefined || v === null) return null;
@@ -72,14 +73,14 @@ export class CombustivelController {
 
   @Put(':id')
   @RequirePermission('combustivel.editar')
-  async atualizar(@ClientId() clientId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return tratar(await this.service.salvar(clientId, parseAbastecimento(body), id));
+  async atualizar(@ClientId() clientId: string, @AtivosVisiveis() ativos: ReadonlySet<string> | null, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return tratar(await this.service.salvar(clientId, parseAbastecimento(body), id, ativos));
   }
 
   @Delete(':id')
   @RequirePermission('combustivel.editar')
   @HttpCode(204)
-  async remover(@ClientId() clientId: string, @Param('id', ParseUUIDPipe) id: string) {
-    if (!(await this.service.remover(clientId, id))) throw new NotFoundException('Abastecimento não encontrado');
+  async remover(@ClientId() clientId: string, @AtivosVisiveis() ativos: ReadonlySet<string> | null, @Param('id', ParseUUIDPipe) id: string) {
+    if (!(await this.service.remover(clientId, id, ativos))) throw new NotFoundException('Abastecimento não encontrado');
   }
 }

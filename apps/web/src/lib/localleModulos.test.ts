@@ -39,6 +39,8 @@ describe('jornada, multas e combustível', () => {
     const a = abastecimentoToFueling({ id: 'a', asset_id: U, motorista_id: 'm1', ts: '2026-10-10T08:00:00.000Z', odometro: '100000.0', litros: '100.00', total: '605.00', preco_litro: '6.050', combustivel: 'Diesel S10', posto: 'BR', posto_cnpj: null, km_rastreador: null, nf: null, divergencias: [{ tipo: 'km' }] });
     expect(a).toMatchObject({ odometer: 100000, liters: 100, total: 605, pricePerL: 6.05, kmTracker: undefined, nf: undefined, divergencias: [{ tipo: 'km' }] });
     expect(fuelingToAbastecimentoBody({ ...a, nf: { liters: 101, total: 610, date: '2026-10-11', cnpj: '1' } })).toMatchObject({ assetId: U, motoristaId: 'm1', odometro: 100000, nf: { litros: 101, total: 610, data: '2026-10-11', cnpj: '1', chave: null } });
+    // a edição devolve os campos extras como vieram, sem apagar `dados`
+    expect(fuelingToAbastecimentoBody(abastecimentoToFueling({ id: 'b', asset_id: U, ts: '2026-10-10T08:00:00.000Z', odometro: '1', litros: '1', total: '1', preco_litro: null, combustivel: 'Etanol', posto: null, posto_cnpj: null, km_rastreador: null, nf: null, dados: { frota: 'F-12' } })).dados).toEqual({ frota: 'F-12' });
   });
 });
 

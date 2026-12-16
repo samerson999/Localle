@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { OdometroService } from '../odometro/odometro.service';
 import { SettingsService } from '../settings/settings.service';
 import { type AbastecimentoInput, type AbastecimentoRow, AbastecimentosRepository } from './abastecimentos.repository';
@@ -52,14 +52,21 @@ export function divergenciasDe(a: AbastecimentoRow, t: Tolerancias, odometroAnte
 
 @Injectable()
 export class CombustivelService {
+  private readonly logger = new Logger(CombustivelService.name);
+
   constructor(
     private readonly repo: AbastecimentosRepository,
     private readonly settings: SettingsService,
     private readonly odometro: OdometroService,
   ) {}
 
-  /** Grava o abastecimento e o km dele no odômetro único do veículo (fora da tolerância vira pendência do gestor). */
-  async salvar(clientId: string, a: AbastecimentoInput, id: string | null) {
+  /**
+   * Grava o abastecimento e o km dele no odômetro único do veículo (fora da tolerância vira pendência do gestor).
+   * `ativos` é o escopo de veículos do usuário (`null` = a frota toda): na edição o pedido só prova o veículo
+   * novo, então o registro original também precisa ser de um veículo que o usuário vê.
+   */
+  async salvar(clientId: string, a: AbastecimentoInput, id: string | null, ativos: ReadonlySet<string> | null = null) {
+    if (id && ativos && !(await this.noEscopo(clientId, id, ativos))) return null;
     const r = id ? await this.repo.atualizar(clientId, id, a) : await this.repo.criar(clientId, a);
     if (r && typeof r === 'object') {
       await this.odometro.registrarDoModulo(clientId, { assetId: r.asset_id, km: Number(r.odometro), lidaEm: r.ts, origem: 'abastecimento', refId: r.id, autor: r.posto });
@@ -67,10 +74,17 @@ export class CombustivelService {
     return r;
   }
 
-  async remover(clientId: string, id: string): Promise<boolean> {
+  async remover(clientId: string, id: string, ativos: ReadonlySet<string> | null = null): Promise<boolean> {
+    if (ativos && !(await this.noEscopo(clientId, id, ativos))) return false;
     if (!(await this.repo.delete(clientId, id))) return false;
     await this.odometro.removerDoModulo(clientId, 'abastecimento', id);
     return true;
+  }
+
+  private async noEscopo(clientId: string, id: string, ativos: ReadonlySet<string>): Promise<boolean> {
+    const atual = await this.repo.findOne(clientId, { id });
+    if (atual && !ativos.has(atual.asset_id)) this.logger.warn(`abastecimento de veículo fora do escopo recusado client_id=${clientId} abastecimento_id=${id} asset_id=${atual.asset_id}`);
+    return !!atual && ativos.has(atual.asset_id);
   }
 
   async tolerancias(clientId: string): Promise<Tolerancias> {
