@@ -49,6 +49,67 @@ describe('PDF dos relatórios', () => {
     expect(saida).not.toContain('{total}');
     expect(saida).toContain('Revenda Exemplo');
   });
+
+  // 15/12/2026: aceite da sprint — cabeçalho com a marca, tabelas legíveis, paginação correta
+  it('toda página tem cabeçalho e "Página N de M" exato, inclusive a da nota que não coube', async () => {
+    const { pdf } = await import('./reportExport');
+    const rows = Array.from({ length: 33 }, (_, i) => [`15/12/2026 10:${String(i % 60).padStart(2, '0')}`, `Rua ${i}`]);
+    await pdf({ file: 't.pdf', titulo: 'Relatorio X', cliente: 'Cliente X', usuario: 'Ana', role: 'gestor', meta: [{ label: 'Período', value: 'hoje' }],
+      sections: [{ title: 'Seção longa', head: ['Data/hora', 'Endereço'], rows }], nota: 'Nota final. '.repeat(400), marca: { name: 'Revenda Exemplo' } });
+    const saida: string = (globalThis as any).__pdf;
+    const paginas = (saida.match(/\/Type \/Page\b/g) || []).length;
+    expect(paginas).toBeGreaterThan(1);
+    for (let n = 1; n <= paginas; n++) expect(saida).toContain(`Página ${n} de ${paginas}`);
+    expect(saida.split('Relatorio X').length - 1).toBe(paginas);
+  });
+
+  it('tabela que passa de página repete o título da seção como continuação', async () => {
+    const { pdf } = await import('./reportExport');
+    const rows = Array.from({ length: 150 }, (_, i) => [`linha ${i}`, i]);
+    await pdf({ file: 't.pdf', titulo: 'T', cliente: 'C', usuario: 'Ana', role: 'gestor', meta: [],
+      sections: [{ title: 'ABC1D23 - posicoes', head: ['A', 'B'], rows }], marca: { name: 'R' } });
+    // o jsPDF escapa o parêntese no conteúdo da página
+    expect((globalThis as any).__pdf).toContain('ABC1D23 - posicoes \\(continua');
+  });
+
+  it('logo PNG entra como imagem; sem logo, o nome da marca vai por extenso', async () => {
+    const { pdf, logoParaPdf } = await import('./reportExport');
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    expect(await logoParaPdf(png)).toBe(png);
+    expect(await logoParaPdf('')).toBeNull();
+    expect(await logoParaPdf('https://exemplo.com/logo.png')).toBeNull();
+    await pdf({ file: 't.pdf', titulo: 'T', cliente: 'C', usuario: 'Ana', role: 'gestor', meta: [], sections: [{ title: 'S', head: ['A'], rows: [] }],
+      marca: { name: 'Marca Com Logo', logo: png } });
+    const saida: string = (globalThis as any).__pdf;
+    expect(saida).toContain('/Subtype /Image');
+    expect(saida).not.toContain('Marca Com Logo');
+  });
+});
+
+describe('estilo das colunas do PDF', () => {
+  const medir = (s: string) => s.length * 4; // ~4 pt por caractere em helvetica 8
+  it('números (km, km/h, duração, coordenada, moeda) à direita; texto à esquerda; Total e traço não contam', async () => {
+    const { estilosColunas } = await import('./reportExport');
+    const head = ['Veículo', 'Distância', 'Vel.', 'Tempo', 'Lat', 'Valor', 'Endereço'];
+    const rows = [
+      ['ABC1D23', '120 km', '88 km/h', '2h05', '-8.051235', 'R$ 1.234,50', 'Av. Boa Viagem, 1000 - Recife'],
+      ['Total', '—', '90 km/h', '10h00', '', 'R$ 10,00', ''],
+    ];
+    const e = estilosColunas(head, rows, medir, 786);
+    expect(e[0].halign).toBeUndefined();
+    for (const c of [1, 2, 3, 4, 5]) expect(e[c].halign).toBe('right');
+    expect(e[6].halign).toBeUndefined();
+  });
+
+  it('coluna curta ganha largura mínima (data/hora não quebra); texto longo não; colunas curtas demais juntas, nenhuma', async () => {
+    const { estilosColunas } = await import('./reportExport');
+    const longo = 'Rua muito comprida de um bairro distante, 1234 - Jaboatão dos Guararapes - PE';
+    const e = estilosColunas(['Data/hora', 'Endereço'], [['15/12/2026 10:22', longo]], medir, 786);
+    expect(e[0].minCellWidth).toBe(16 * 4 + 12);
+    expect(e[1].minCellWidth).toBeUndefined();
+    const muitas = estilosColunas(Array(10).fill('X'), [Array(10).fill('15/12/2026 10:22')], medir, 500);
+    expect(Object.values(muitas).every((c) => c.minCellWidth === undefined)).toBe(true);
+  });
 });
 
 // Sprint de monitoramento 28/10/2026, melhoria 6: Excel com as seções do PDF, uma por aba.

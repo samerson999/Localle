@@ -88,101 +88,187 @@ export function corDaMarca(hex?: string): { rgb: [number, number, number]; texto
 
 const marcaAtual = (): MarcaPdf => { try { return useStore.getState().revenda?.branding || { name: 'Localle' }; } catch { return { name: 'Localle' }; } };
 
-// PDF no padrão visual da plataforma (sprint 28/10/2026, melhoria 5): faixa na cor da revenda com o logo dela (ou o
-// nome e o slogan), caixa de metadados do filtro, tabelas zebradas com cabeçalho repetido em cada página, e rodapé
-// com emissor/usuário e "Página N de M" em todas as páginas.
+/**
+ * Logo da revenda em PNG/JPEG para o jsPDF, que não lê SVG nem WebP: esses passam por um canvas. Sem imagem (ou se
+ * ela não carregar), `null` — o cabeçalho cai no nome da marca por extenso.
+ */
+export async function logoParaPdf(src?: string): Promise<string | null> {
+  if (!src) return null;
+  if (/^data:image\/(png|jpe?g);/i.test(src)) return src;
+  if (!/^data:image\//i.test(src) || typeof Image === 'undefined') return null;
+  return new Promise((res) => {
+    const img = new Image();
+    const t = setTimeout(() => res(null), 3000);
+    img.onload = () => {
+      clearTimeout(t);
+      try {
+        const h = 160, w = Math.round((img.naturalWidth / img.naturalHeight) * h);
+        if (!w || !Number.isFinite(w)) return res(null);
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d'); if (!ctx) return res(null);
+        ctx.drawImage(img, 0, 0, w, h);
+        res(c.toDataURL('image/png'));
+      } catch { res(null); }
+    };
+    img.onerror = () => { clearTimeout(t); res(null); };
+    img.src = src;
+  });
+}
+
+// quantidade, distância, velocidade, duração (2h05), moeda, coordenada: alinhados à direita para comparar de relance
+const NUMERICO = /^[-+]?(R\$\s?)?\d[\d.]*(,\d+)?\s?(km\/h|km|%|L|h|min|kWh)?$|^-?\d+h\d{2}$/;
+const VAZIO = (v: string) => v === '' || v === '—' || v === '-';
+
+export type EstiloColuna = { halign?: 'left' | 'right'; minCellWidth?: number };
+/**
+ * Estilo de cada coluna a partir do conteúdo: números à direita, e coluna curta (data/hora, placa, coordenada) com
+ * largura mínima do seu maior valor, para não quebrar em duas linhas. Texto longo (endereço) fica com o que sobra.
+ * `medir` devolve a largura do texto em pt na fonte do corpo; amostra das primeiras 400 linhas.
+ */
+export function estilosColunas(head: string[], rows: (string | number)[][], medir: (s: string) => number, larguraUtil: number): Record<number, EstiloColuna> {
+  const amostra = rows.slice(0, 400);
+  const estilos: Record<number, EstiloColuna> = {};
+  let somaMin = 0;
+  head.forEach((_, c) => {
+    const valores = amostra.map((r) => clean(r[c]).trim()).filter((v) => !VAZIO(v) && v !== 'Total');
+    const numerico = valores.length > 0 && valores.every((v) => NUMERICO.test(v));
+    const maior = valores.reduce((m, v) => Math.max(m, medir(v)), 0);
+    const e: EstiloColuna = {};
+    if (numerico) e.halign = 'right';
+    if (maior > 0 && maior <= 120) { e.minCellWidth = Math.ceil(maior) + 12; somaMin += e.minCellWidth; }
+    estilos[c] = e;
+  });
+  // colunas curtas demais para caber juntas: deixa o autotable distribuir em vez de espremer o endereço a nada
+  if (somaMin > larguraUtil * 0.8) Object.values(estilos).forEach((e) => delete e.minCellWidth);
+  return estilos;
+}
+
+// PDF no padrão visual da plataforma (sprint 28/10/2026, melhoria 5; refeito em 15/12/2026): cabeçalho branco com o
+// logo da revenda (ou nome e slogan) e um filete na cor dela — o logo fica legível qualquer que seja a cor —, caixa de
+// filtros, tabelas zebradas com cabeçalho repetido e o título da seção "(continuação)" nas páginas seguintes, e rodapé
+// com emissor/usuário e "Página N de M". Cabeçalho e rodapé são desenhados no fim, em todas as páginas, já com o total.
 export async function pdf(opts: { file: string; titulo: string; cliente: string; usuario: string; role: string; meta: PdfMetaItem[]; sections: PdfSection[]; nota?: string; marca?: MarcaPdf }) {
   const { file, titulo, cliente, usuario, role, meta, sections, nota } = opts;
   const marca = opts.marca ?? marcaAtual();
   const { rgb, textoEscuro } = corDaMarca(marca.color);
-  const tinta: [number, number, number] = textoEscuro ? [20, 24, 33] : [255, 255, 255];
-  const TOTAL = '{total}';
   const [{ default: jsPDF }, { default: autoTable }] = await carregar(() => Promise.all([import('jspdf'), import('jspdf-autotable')]));
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 28;
+  const TOPO = 68; // conteúdo começa abaixo do cabeçalho
+  const BASE = 40; // e termina acima do rodapé
+  const TINTA = 20, CINZA = 110;
   const emitidoEm = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  // logo: data URL PNG/JPEG da revenda; formato que o jsPDF não lê (SVG etc.) cai no nome por extenso
   let logo: { data: string; w: number; h: number } | null = null;
-  if (marca.logo && /^data:image\/(png|jpe?g)/i.test(marca.logo)) {
+  const logoSrc = await logoParaPdf(marca.logo);
+  if (logoSrc) {
     try {
-      const pr = doc.getImageProperties(marca.logo);
-      const h = 30, w = Math.min(140, (pr.width / pr.height) * h);
-      logo = { data: marca.logo, w, h: (w / ((pr.width / pr.height) * h)) * h };
+      const pr = doc.getImageProperties(logoSrc);
+      const ratio = pr.width / pr.height;
+      // cabe em 150 x 30 pt sem distorcer
+      const h = Math.min(30, 150 / ratio);
+      logo = { data: logoSrc, w: h * ratio, h };
     } catch { logo = null; }
   }
 
   const header = () => {
-    doc.setFillColor(...rgb);
-    doc.rect(0, 0, W, 50, 'F');
-    doc.setTextColor(...tinta);
     if (logo) {
-      doc.addImage(logo.data, M, (50 - logo.h) / 2, logo.w, logo.h);
+      // alias: a imagem entra uma vez no arquivo e se repete por referência; FAST comprime (sem isso, ~400 KB a mais)
+      doc.addImage(logo.data, /^data:image\/png/i.test(logo.data) ? 'PNG' : 'JPEG', M, 14 + (30 - logo.h) / 2, logo.w, logo.h, 'logo', 'FAST');
     } else {
+      // cor clara demais para texto sobre branco (amarelo etc.): o nome sai em grafite
+      if (textoEscuro) doc.setTextColor(TINTA); else doc.setTextColor(...rgb);
       doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-      doc.text(clean(marca.name || 'Localle'), M, marca.tagline ? 23 : 30);
-      if (marca.tagline) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(clean(marca.tagline), M, 35); }
+      doc.text(clean(marca.name || 'Localle'), M, marca.tagline ? 28 : 34);
+      if (marca.tagline) { doc.setTextColor(CINZA); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(clean(marca.tagline), M, 40); }
     }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
-    doc.text(clean(titulo), W - M, 21, { align: 'right' });
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-    doc.text(clean(`Cliente: ${cliente} · Emitido em ${emitidoEm}`), W - M, 33, { align: 'right' });
+    doc.setTextColor(TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+    doc.text(clean(titulo), W - M, 27, { align: 'right' });
+    doc.setTextColor(CINZA); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    doc.text(clean(`Cliente: ${cliente} · Emitido em ${emitidoEm}`), W - M, 40, { align: 'right' });
+    doc.setFillColor(...rgb);
+    doc.rect(M, 51, W - 2 * M, 2, 'F');
   };
 
-  const footer = () => {
-    const n = (doc as any).getCurrentPageInfo().pageNumber;
+  const footer = (n: number, total: number) => {
     doc.setDrawColor(224); doc.setLineWidth(0.5);
     doc.line(M, H - 28, W - M, H - 28);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(130);
     doc.text(clean(`Gerado por Plataforma Localle · Usuário: ${usuario} (${ROLE_LABEL[role] || role}) · Horários em America/Recife (UTC-3)`), M, H - 16);
-    // total preenchido no fim (putTotalPages); alinhado à esquerda de um ponto fixo, porque o marcador tem outra largura
-    doc.text(`Página ${n} de ${TOTAL}`, W - M - 62, H - 16);
+    doc.text(`Página ${n} de ${total}`, W - M, H - 16, { align: 'right' });
   };
 
+  // filtros em colunas iguais; a altura acompanha o valor mais longo (quebra em até 3 linhas)
   const metaBox = (y: number) => {
+    if (!meta.length) return y;
     const colW = (W - 2 * M) / meta.length;
-    const boxH = 36;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
+    const linhas = meta.map((m) => (doc.splitTextToSize(clean(m.value), colW - 22) as string[]).slice(0, 3));
+    const boxH = 26 + (Math.max(...linhas.map((l) => l.length)) - 1) * 10.5;
     doc.setFillColor(246, 248, 251);
     doc.rect(M, y, W - 2 * M, boxH, 'F');
+    doc.setFillColor(...rgb);
+    doc.rect(M, y, 2.5, boxH, 'F');
     meta.forEach((m, i) => {
-      const x = M + 10 + i * colW;
-      doc.setTextColor(120); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
-      doc.text(clean(m.label), x, y + 13);
+      const x = M + 12 + i * colW;
+      doc.setTextColor(CINZA); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+      doc.text(clean(m.label), x, y + 11);
       doc.setTextColor(30); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
-      doc.text(doc.splitTextToSize(clean(m.value), colW - 18), x, y + 24);
+      doc.text(linhas[i], x, y + 22);
     });
-    return y + boxH + 16;
+    return y + boxH + 20;
+  };
+
+  const tituloSecao = (t: string, y: number) => {
+    doc.setTextColor(TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+    doc.text(clean(t), M, y);
   };
 
   sections.forEach((s, i) => {
-    let startY = i === 0 ? metaBox(62) : (doc as any).lastAutoTable.finalY + 24;
-    // título sem espaço para ao menos o cabeçalho e uma linha da tabela: começa a seção na página seguinte
-    if (startY > H - 110) { doc.addPage(); startY = 78; }
-    doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
-    doc.text(clean(s.title), M, startY);
+    let startY = i === 0 ? metaBox(TOPO) : (doc as any).lastAutoTable.finalY + 26;
+    // título sem espaço para o cabeçalho da tabela e ao menos duas linhas: a seção começa na página seguinte
+    if (startY > H - BASE - 70) { doc.addPage(); startY = TOPO + 8; }
+    tituloSecao(s.title, startY);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+    const colunas = estilosColunas(s.head, s.rows, (t) => doc.getTextWidth(t), W - 2 * M);
     autoTable(doc, {
-      head: [s.head.map(clean)],
-      body: s.rows.length ? s.rows.map((r) => r.map(clean)) : [[clean('Nada para exportar neste período.')]],
+      head: [s.head.map((h, c) => ({ content: clean(h), styles: { halign: colunas[c]?.halign ?? 'left' } }))],
+      body: s.rows.length
+        ? s.rows.map((r) => r.map(clean))
+        : [[{ content: 'Nada para exportar neste período.', colSpan: Math.max(1, s.head.length), styles: { halign: 'center', textColor: CINZA, fontStyle: 'italic' } }]],
       startY: startY + 8,
-      margin: { left: M, right: M, top: 62, bottom: 34 },
-      styles: { fontSize: 8, cellPadding: { top: 4.5, bottom: 4.5, left: 5, right: 5 }, textColor: 35, overflow: 'linebreak', lineColor: [226, 230, 236], lineWidth: { bottom: 0.4 } },
+      // nas páginas seguintes a tabela começa mais abaixo, para caber o título "(continuação)"
+      margin: { left: M, right: M, top: TOPO + 22, bottom: BASE },
+      columnStyles: colunas,
+      styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 4.5, bottom: 4.5, left: 6, right: 6 }, textColor: 35, valign: 'middle', overflow: 'linebreak', lineColor: [226, 230, 236], lineWidth: { bottom: 0.4 } },
       headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', lineWidth: 0 },
       alternateRowStyles: { fillColor: [246, 248, 251] },
       showHead: 'everyPage',
       rowPageBreak: 'avoid',
-      didParseCell: (data) => { if (data.row.section === 'body' && String(data.row.raw?.[0]).trim() === 'Total') data.cell.styles.fontStyle = 'bold'; },
-      didDrawPage: () => { header(); footer(); },
+      didParseCell: (data) => {
+        if (data.row.section !== 'body' || String((data.row.raw as any)?.[0]).trim() !== 'Total') return;
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.fillColor = [236, 240, 245];
+        data.cell.styles.lineWidth = { top: 0.8, bottom: 0.4 };
+        data.cell.styles.lineColor = [148, 163, 184];
+      },
+      didDrawPage: (data) => { if (data.pageNumber > 1) tituloSecao(`${s.title} (continuação)`, TOPO + 12); },
     });
   });
 
   if (nota) {
-    const y = (doc as any).lastAutoTable.finalY + 16;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(120);
-    doc.text(doc.splitTextToSize(clean(nota), W - 2 * M), M, y);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+    const linhas = doc.splitTextToSize(clean(nota), W - 2 * M) as string[];
+    let y = (sections.length ? (doc as any).lastAutoTable.finalY : TOPO) + 16;
+    if (y + linhas.length * 9 > H - BASE) { doc.addPage(); y = TOPO + 8; }
+    doc.setTextColor(CINZA);
+    doc.text(linhas, M, y);
   }
 
-  if (typeof (doc as any).putTotalPages === 'function') (doc as any).putTotalPages(TOTAL);
+  const total = doc.getNumberOfPages();
+  for (let n = 1; n <= total; n++) { doc.setPage(n); header(); footer(n, total); }
   doc.save(file);
 }
+
