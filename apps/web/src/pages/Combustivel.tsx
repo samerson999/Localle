@@ -181,11 +181,16 @@ function NotaModal({ f, ocrOn, onClose }: any) {
   const [n, setN] = useState<any>(() => ({ chave: '', liters: '', total: '', cnpj: '', source: 'manual', ...(f.nf || {}), dateIso: f.nf?.date, date: f.nf?.date ? f.nf.date.slice(0, 10) : '' }));
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  const nota = f.photos?.find((p: any) => p.isNota);
+  const [photos, setPhotos] = useState<any[]>(() => f.photos || []);
+  const nota = photos.find((p: any) => p.isNota);
   const keyOk = !n.chave || validKey(n.chave);
   const preview = { ...f, nf: { ...n, liters: n.liters === '' ? null : +n.liters, total: n.total === '' ? null : +n.total, date: n.date ? new Date(n.date + 'T12:00').toISOString() : '' } };
   const div = nfCheck(preview);
-  const onXml = (data: string) => {
+  const onArquivo = (data: string, file?: File) => {
+    if (data.startsWith('data:image')) {
+      setPhotos((cur) => [...cur.map((p) => ({ ...p, isNota: false })), { id: uid('ph'), data, isNota: true }]);
+      return setMsg(`Foto "${file?.name || 'da nota'}" anexada como nota fiscal. Preencha os dados${ocrOn ? ' ou use a leitura da foto (OCR)' : ''}.`);
+    }
     try {
       const xml = decodeURIComponent(escape(atob(data.split(',')[1] || '')));
       const x = parseNfeXml(xml);
@@ -206,7 +211,7 @@ function NotaModal({ f, ocrOn, onClose }: any) {
     } catch (e: any) { setMsg('Erro: não foi possível ler a foto. ' + (e?.message || '')); }
     setBusy(false);
   };
-  const save = async () => { try { await salvarAbastecimento({ ...f, nf: preview.nf }); } catch (e: any) { return toast('Não foi possível salvar a nota: ' + (e.message || e), { tone: 'crit' }); } toast(div.length ? 'Nota salva com divergência.' : 'Nota conferida.', div.length ? { tone: 'crit', detail: div.map((d) => d.detail).join('; ') } : {}); onClose(); };
+  const save = async () => { try { await salvarAbastecimento({ ...f, photos, nf: preview.nf }); } catch (e: any) { return toast('Não foi possível salvar a nota: ' + (e.message || e), { tone: 'crit' }); } toast(div.length ? 'Nota salva com divergência.' : 'Nota conferida.', div.length ? { tone: 'crit', detail: div.map((d) => d.detail).join('; ') } : {}); onClose(); };
   return (
     <Modal open onClose={onClose} title="Nota fiscal do abastecimento" width="max-w-4xl" footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button disabled={!keyOk || (n.total === '' && n.liters === '')} onClick={save}>Salvar nota</Button></>}>
       <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-group">
@@ -218,7 +223,7 @@ function NotaModal({ f, ocrOn, onClose }: any) {
         <div className="flex flex-col gap-3">
           <Field label="Chave de acesso (44 dígitos)" hint={keyOk ? undefined : 'Chave inválida: confira os dígitos.'}><Input value={n.chave} inputMode="numeric" aria-invalid={!keyOk} className={cx('font-mono', !keyOk && '!border-crit')} onChange={(e) => setN({ ...n, chave: e.target.value.replace(/\D/g, '').slice(0, 44) })} /></Field>
           <div className="flex flex-wrap items-center gap-2"><Button variant="secondary" size="sm" disabled title="Integração com a SEFAZ: custo em avaliação">Buscar na SEFAZ</Button><span className="text-caption text-ink-2">Disponível quando a integração for contratada.</span></div>
-          <Dropzone accept=".xml,text/xml,application/xml" maxMB={2} label="Enviar o XML da NF-e" className="h-24" fileName={n.source === 'xml' ? 'XML importado' : undefined} onChange={onXml} />
+          <Dropzone accept=".xml,text/xml,application/xml,image/jpeg,image/png,image/webp" maxMB={4} label="Enviar o XML ou a foto da nota" hint="XML da NF-e ou foto (JPG, PNG, WebP) até 4 MB" className="h-24" fileName={n.source === 'xml' ? 'XML importado' : undefined} onChange={onArquivo} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-field">
             <Field label="Litros na nota"><Input type="number" step="0.01" value={n.liters} onChange={(e) => setN({ ...n, liters: e.target.value })} /></Field>
             <Field label="Valor da nota (R$)"><Input type="number" step="0.01" value={n.total} onChange={(e) => setN({ ...n, total: e.target.value })} /></Field>

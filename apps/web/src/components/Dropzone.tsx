@@ -46,7 +46,7 @@ export function Dropzone({ value, onChange, label, hint, accept = 'image/*', max
           <button type="button" aria-labelledby={`${id}-l`} aria-describedby={`${id}-h`} onClick={() => input.current?.click()} className="w-full h-full flex flex-col items-center justify-center gap-tight px-4 text-center">
             <Icon name={busy ? 'reiniciar' : 'camera'} size={22} className={cx('text-ink-3', busy && 'animate-spin')} />
             <span className="text-body font-medium">{over ? 'Solte para enviar' : multiple ? <>Arraste os arquivos aqui ou <span className="underline underline-offset-[3px]">escolha</span></> : <>Arraste {accept === 'image/*' ? 'a imagem' : 'o arquivo'} aqui ou <span className="underline underline-offset-[3px]">escolha um arquivo</span></>}</span>
-            <span id={`${id}-h`} className="text-caption text-ink-2">{hint || `JPG, PNG ou WebP até ${maxMB} MB`}</span>
+            <span id={`${id}-h`} className="text-caption text-ink-2">{hint || (accept === 'image/*' ? `JPG, PNG ou WebP até ${maxMB} MB` : `Até ${maxMB} MB`)}</span>
           </button>
         )}
         <input ref={input} type="file" accept={accept} multiple={multiple} className="hidden" onChange={async (e) => { await take(e.target.files); e.target.value = ''; }} />
