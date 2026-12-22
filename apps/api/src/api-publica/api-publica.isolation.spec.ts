@@ -254,20 +254,20 @@ describe('API pública — chaves, guard e isolamento', () => {
     const expira = () => new Date(Date.now() + 30 * 86_400_000).toISOString();
 
     beforeAll(async () => {
-      const r = await mestras.criar(superadminId, { nome: 'Suporte', ips: ['200.141.18.98', '10.0.0.0/8'], expiraEm: expira() });
+      const r = await mestras.criar(superadminId, { nome: 'Suporte', expiraEm: expira() });
       mestra = r.chave;
       mestraId = r.dados.id;
       expect(mestra).toHaveLength(64);
     });
 
-    it('criação exige IPs válidos e validade de até 90 dias', async () => {
-      await expect(mestras.criar(superadminId, { nome: 'x', ips: [], expiraEm: expira() })).rejects.toThrow(BadRequestException);
-      await expect(mestras.criar(superadminId, { nome: 'x', ips: ['abc'], expiraEm: expira() })).rejects.toThrow(BadRequestException);
-      await expect(mestras.criar(superadminId, { nome: 'x', ips: ['1.2.3.4'] })).rejects.toThrow(BadRequestException);
-      await expect(mestras.criar(superadminId, { nome: 'x', ips: ['1.2.3.4'], expiraEm: new Date(Date.now() + 91 * 86_400_000).toISOString() })).rejects.toThrow(BadRequestException);
+    it('criação exige nome e validade de até 90 dias', async () => {
+      await expect(mestras.criar(superadminId, { expiraEm: expira() })).rejects.toThrow(BadRequestException);
+      await expect(mestras.criar(superadminId, { nome: 'x' })).rejects.toThrow(BadRequestException);
+      await expect(mestras.criar(superadminId, { nome: 'x', expiraEm: new Date(Date.now() - 60_000).toISOString() })).rejects.toThrow(BadRequestException);
+      await expect(mestras.criar(superadminId, { nome: 'x', expiraEm: new Date(Date.now() + 91 * 86_400_000).toISOString() })).rejects.toThrow(BadRequestException);
     });
 
-    it('do IP permitido, consulta qualquer cliente pelo caminho e cada consulta fica registrada', async () => {
+    it('de qualquer IP, consulta qualquer cliente pelo caminho e cada consulta fica registrada', async () => {
       const a = await chamar({ chave: mestra, escopo: 'frota', clientId: clienteA, ip: '200.141.18.98', url: `/v1/clientes/${clienteA}/veiculos` });
       expect(a.auth).toMatchObject({ tipo: 'mestra', clientId: clienteA });
       const b = await chamar({ chave: mestra, escopo: 'frota', clientId: clienteB, ip: '10.9.8.7', url: `/v1/clientes/${clienteB}/veiculos` });
@@ -277,10 +277,6 @@ describe('API pública — chaves, guard e isolamento', () => {
       const log = await mestrasRepo.acessos(mestraId);
       expect(log.map((l) => l.client_id)).toEqual(expect.arrayContaining([clienteA, clienteB]));
       expect(log.find((l) => l.client_id === clienteA)?.rota).toBe(`/v1/clientes/${clienteA}/veiculos`);
-    });
-
-    it('IP fora da lista: 401', async () => {
-      await expect(chamar({ chave: mestra, escopo: 'frota', clientId: clienteA, ip: '200.141.18.99' })).rejects.toThrow(UnauthorizedException);
     });
 
     it('sem cliente no caminho (rota da chave de cliente): 401; cliente inexistente: 404', async () => {
@@ -295,14 +291,14 @@ describe('API pública — chaves, guard e isolamento', () => {
     });
 
     it('revogada: 401', async () => {
-      const r = await mestras.criar(superadminId, { nome: 'revogar', ips: ['200.141.18.98'], expiraEm: expira() });
+      const r = await mestras.criar(superadminId, { nome: 'revogar', expiraEm: expira() });
       expect((await chamar({ chave: r.chave, escopo: 'frota', clientId: clienteA, ip: '200.141.18.98' })).auth.tipo).toBe('mestra');
       await mestras.revogar(superadminId, r.dados.id);
       await expect(chamar({ chave: r.chave, escopo: 'frota', clientId: clienteA, ip: '200.141.18.98' })).rejects.toThrow(UnauthorizedException);
     });
 
     it('reset da chave mestra: o valor anterior para na hora', async () => {
-      const r = await mestras.criar(superadminId, { nome: 'reset', ips: ['200.141.18.98'], expiraEm: expira() });
+      const r = await mestras.criar(superadminId, { nome: 'reset', expiraEm: expira() });
       expect((await chamar({ chave: r.chave, escopo: 'frota', clientId: clienteA, ip: '200.141.18.98' })).auth.tipo).toBe('mestra');
       const novo = await mestras.resetar(superadminId, r.dados.id);
       await expect(chamar({ chave: r.chave, escopo: 'frota', clientId: clienteA, ip: '200.141.18.98' })).rejects.toThrow(UnauthorizedException);

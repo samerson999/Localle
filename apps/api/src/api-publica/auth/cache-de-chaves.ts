@@ -8,7 +8,6 @@ export interface ChaveResolvida {
   /** Chave de cliente: o cliente dela. Mestra: `null` (vem do caminho). */
   clientId: string | null;
   escopos: string[];
-  ips: string[];
   nome: string;
 }
 

@@ -93,8 +93,7 @@ test.describe('API pública', () => {
     await page.getByRole('button', { name: 'Nova chave mestra' }).click();
     const dialogo = page.getByRole('dialog');
     await dialogo.getByLabel('Nome').fill(nome);
-    // o Vite repassa a chamada à API a partir da própria máquina
-    await dialogo.getByLabel('IPs permitidos').fill('127.0.0.1, ::1');
+    await expect(dialogo.getByText(/IP/)).toHaveCount(0);
     await dialogo.getByRole('button', { name: 'Gerar chave' }).click();
     const chave = await chaveDoModal(page);
     expect(chave).toHaveLength(64);
@@ -117,6 +116,24 @@ test.describe('API pública', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Revogar' }).click();
     await expect(page.getByText('Chave revogada.')).toBeVisible(CARGA);
     expect((await page.request.get('/api/v1/clientes', { headers: auth })).status()).toBe(401);
+  });
+
+  test('Console: documentação da chave mestra só com a sessão do superadmin', async ({ page }) => {
+    // sem sessão, o OpenAPI da mestra não sai
+    expect((await page.request.get('/api-localle/superadmin/api-chaves-mestras/documentacao')).status()).toBe(401);
+
+    await entrar(page, E2E_LOCALE_EMAIL, E2E_LOCALE_SENHA);
+    await page.goto('/#/locale/api?aba=mestras-doc');
+    await expect(page.getByRole('heading', { name: 'Como usar a chave mestra' })).toBeVisible(CARGA);
+    await expect(page.getByText('/v1/clientes', { exact: true })).toBeVisible();
+    await expect(page.getByText(/IPs? permitid/)).toHaveCount(0);
+
+    await page.getByRole('searchbox', { name: 'Buscar rota' }).or(page.getByLabel('Buscar rota')).first().fill('percurso');
+    const rota = page.getByText('/v1/clientes/{clientId}/veiculos/{id}/percurso', { exact: true });
+    await expect(rota).toBeVisible();
+    await expect(page.getByText('/v1/clientes', { exact: true })).toHaveCount(0);
+    await rota.click();
+    await expect(page.getByText('clientId', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   });
 });
 

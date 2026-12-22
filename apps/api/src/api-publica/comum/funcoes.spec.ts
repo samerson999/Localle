@@ -1,9 +1,9 @@
 import 'reflect-metadata';
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import { faixaValida, ipPermitido, normalizarIp } from '../auth/ip';
+import { normalizarIp } from '../auth/ip';
 import { ALFABETO, formatoDeChave, gerarChave, hashDaChave, TAMANHO } from '../chaves/chave';
-import { semChaveMestra } from '../swagger';
+import { semChaveMestra, soChaveMestra } from '../swagger';
 import { lerCursor, lerLimite, montarPagina } from './paginacao';
 
 describe('chave de acesso', () => {
@@ -38,31 +38,12 @@ describe('chave de acesso', () => {
   });
 });
 
-describe('IP da chave mestra', () => {
+describe('IP do acesso da chave mestra', () => {
   it('normaliza IPv4 mapeado em IPv6 e recusa lixo', () => {
     expect(normalizarIp('::ffff:200.141.18.98')).toBe('200.141.18.98');
     expect(normalizarIp('2001:db8::1')).toBe('2001:db8::1');
     expect(normalizarIp('abc')).toBeNull();
     expect(normalizarIp(undefined)).toBeNull();
-  });
-
-  it('confere IP solto e faixa CIDR, v4 e v6', () => {
-    expect(ipPermitido('200.141.18.98', ['200.141.18.98/32'])).toBe(true);
-    expect(ipPermitido('200.141.18.99', ['200.141.18.98/32'])).toBe(false);
-    expect(ipPermitido('10.1.2.3', ['10.0.0.0/8'])).toBe(true);
-    expect(ipPermitido('2001:db8::5', ['2001:db8::/32'])).toBe(true);
-    expect(ipPermitido('10.1.2.3', ['2001:db8::/32'])).toBe(false);
-    expect(ipPermitido(null, ['0.0.0.0/0'])).toBe(false);
-  });
-
-  it('faixa digitada: IP solto vira /32 ou /128; máscara inválida é recusada', () => {
-    expect(faixaValida(' 200.141.18.98 ')).toBe('200.141.18.98/32');
-    expect(faixaValida('2001:db8::1')).toBe('2001:db8::1/128');
-    expect(faixaValida('10.0.0.0/8')).toBe('10.0.0.0/8');
-    expect(faixaValida('10.0.0.0/33')).toBeNull();
-    expect(faixaValida('10.0.0.0/8/1')).toBeNull();
-    expect(faixaValida('exemplo.com')).toBeNull();
-    expect(faixaValida(42)).toBeNull();
   });
 });
 
@@ -92,6 +73,54 @@ describe('Swagger sem chave mestra', () => {
   it('tira todos os caminhos /v1/clientes e qualquer rota fora de /v1, e mantém os demais', () => {
     const doc = { openapi: '3.0.0', info: { title: 't', version: 'v1' }, paths: { '/v1/veiculos': {}, '/v1/clientes': {}, '/v1/clientes/{clientId}/veiculos': {}, '/superadmin/api-chaves-mestras': {}, '/api-chaves': {} } } as any;
     expect(Object.keys(semChaveMestra(doc).paths)).toEqual(['/v1/veiculos']);
+  });
+
+  it('tira os schemas que só a chave mestra usa e mantém os referenciados, inclusive os aninhados', () => {
+    const ref = (n: string) => ({ $ref: `#/components/schemas/${n}` });
+    const resp = (n: string) => ({ get: { responses: { 200: { content: { 'application/json': { schema: ref(n) } } } } } });
+    const doc = {
+      openapi: '3.0.0', info: { title: 't', version: 'v1' },
+      paths: { '/v1/veiculos': resp('PaginaVeiculos'), '/v1/clientes': resp('PaginaClientes') },
+      components: { schemas: {
+        PaginaVeiculos: { type: 'object', properties: { dados: { type: 'array', items: ref('VeiculoDto') } } },
+        VeiculoDto: { type: 'object' },
+        PaginaClientes: { type: 'object', properties: { dados: { type: 'array', items: ref('ClienteDto') } } },
+        ClienteDto: { type: 'object' },
+      } },
+    } as any;
+    expect(Object.keys(semChaveMestra(doc).components!.schemas!).sort()).toEqual(['PaginaVeiculos', 'VeiculoDto']);
+  });
+});
+
+describe('documentação da chave mestra', () => {
+  const op = (parameters: object[] = []) => ({ get: { summary: 's', parameters } });
+  const doc = {
+    openapi: '3.0.0',
+    info: { title: 't', version: 'v1', description: 'guia dos clientes' },
+    paths: {
+      '/v1/veiculos': op(),
+      '/v1/clientes/{clientId}/veiculos': op([{ name: 'placa', in: 'query' }]),
+      '/v1/clientes': op(),
+      '/v1/clientesx': op(),
+      '/superadmin/api-chaves-mestras': op(),
+    },
+  } as any;
+
+  it('só /v1/clientes (primeiro) e /v1/clientes/{clientId}/..., com o clientId como parâmetro de caminho', () => {
+    const m = soChaveMestra(doc);
+    expect(Object.keys(m.paths)).toEqual(['/v1/clientes', '/v1/clientes/{clientId}/veiculos']);
+    const ps = (m.paths['/v1/clientes/{clientId}/veiculos'] as any).get.parameters;
+    expect(ps.map((x: any) => `${x.in}:${x.name}`)).toEqual(['path:clientId', 'query:placa']);
+    expect(ps[0].required).toBe(true);
+    expect((m.paths['/v1/clientes'] as any).get.parameters).toEqual([]);
+  });
+
+  it('título e guia próprios, sem alterar o documento de origem', () => {
+    const m = soChaveMestra(doc);
+    expect(m.info.title).toContain('chave mestra');
+    expect(m.info.description).toContain('/v1/clientes/{clientId}/veiculos');
+    expect(doc.info.description).toBe('guia dos clientes');
+    expect(doc.paths['/v1/clientes/{clientId}/veiculos'].get.parameters).toHaveLength(1);
   });
 });
 

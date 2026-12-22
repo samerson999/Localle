@@ -7,7 +7,6 @@ export interface ApiChaveMestraRow {
   nome: string;
   prefixo: string;
   hash: Buffer;
-  ips_permitidos: string[];
   criada_por: string | null;
   criada_em: Date;
   expira_em: Date;
@@ -20,7 +19,7 @@ export type ApiChaveMestraVisivel = Omit<ApiChaveMestraRow, 'hash'> & { criada_p
 
 export const MAX_DIAS_MESTRA = 90;
 
-const COLUNAS_VISIVEIS = `k.id, k.nome, k.prefixo, k.ips_permitidos::text[] as ips_permitidos, k.criada_por, k.criada_em,
+const COLUNAS_VISIVEIS = `k.id, k.nome, k.prefixo, k.criada_por, k.criada_em,
   k.expira_em, k.revogada_em, k.resetada_em, k.ultimo_uso_em, s.email as criada_por_email`;
 
 /**
@@ -40,11 +39,11 @@ export class ApiChavesMestrasRepository {
     return rows;
   }
 
-  async criar(d: { nome: string; prefixo: string; hash: Buffer; ips: string[]; criadaPor: string; expiraEm: Date }): Promise<ApiChaveMestraRow> {
+  async criar(d: { nome: string; prefixo: string; hash: Buffer; criadaPor: string; expiraEm: Date }): Promise<ApiChaveMestraRow> {
     const { rows } = await this.pool.query<ApiChaveMestraRow>(
-      `insert into api_chaves_mestras (nome, prefixo, hash, ips_permitidos, criada_por, expira_em)
-       values ($1, $2, $3, $4::cidr[], $5, $6) returning *, ips_permitidos::text[] as ips_permitidos`,
-      [d.nome, d.prefixo, d.hash, d.ips, d.criadaPor, d.expiraEm],
+      `insert into api_chaves_mestras (nome, prefixo, hash, criada_por, expira_em)
+       values ($1, $2, $3, $4, $5) returning *`,
+      [d.nome, d.prefixo, d.hash, d.criadaPor, d.expiraEm],
     );
     return rows[0];
   }
@@ -53,7 +52,7 @@ export class ApiChavesMestrasRepository {
     const { rows } = await this.pool.query<ApiChaveMestraRow>(
       `update api_chaves_mestras set hash = $2, prefixo = $3, resetada_em = now()
         where id = $1 and revogada_em is null and expira_em > now()
-       returning *, ips_permitidos::text[] as ips_permitidos`,
+       returning *`,
       [id, hash, prefixo],
     );
     return rows[0] ?? null;
@@ -62,16 +61,16 @@ export class ApiChavesMestrasRepository {
   async revogar(id: string): Promise<ApiChaveMestraRow | null> {
     const { rows } = await this.pool.query<ApiChaveMestraRow>(
       `update api_chaves_mestras set revogada_em = now() where id = $1 and revogada_em is null
-       returning *, ips_permitidos::text[] as ips_permitidos`,
+       returning *`,
       [id],
     );
     return rows[0] ?? null;
   }
 
-  /** Autenticação: só chave válida; o IP é conferido no guard (lista CIDR). */
+  /** Autenticação: só chave válida (não revogada nem vencida). */
   async buscarValidaPorHash(hash: Buffer): Promise<ApiChaveMestraRow | null> {
     const { rows } = await this.pool.query<ApiChaveMestraRow>(
-      `select *, ips_permitidos::text[] as ips_permitidos from api_chaves_mestras
+      `select * from api_chaves_mestras
         where hash = $1 and revogada_em is null and expira_em > now()`,
       [hash],
     );

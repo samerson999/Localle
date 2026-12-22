@@ -18,9 +18,25 @@ export interface ChaveApi {
   criada_por_email: string | null;
 }
 export interface EscopoApi { key: string; nome: string }
-export interface ChaveMestra extends Omit<ChaveApi, 'escopos' | 'expira_em' | 'client_id' | 'client_name'> { ips_permitidos: string[]; expira_em: string }
+export interface ChaveMestra extends Omit<ChaveApi, 'escopos' | 'expira_em' | 'client_id' | 'client_name'> { expira_em: string }
 export interface AcessoChaveMestra { client_id: string | null; client_name: string | null; rota: string; ip: string | null; status: number; criado_em: string }
 export interface ChaveCriada<T> { chave: string; dados: T }
+
+/** O pedaço do OpenAPI que a documentação da chave mestra mostra. */
+export interface OpenApiSchema {
+  $ref?: string; type?: string; format?: string; nullable?: boolean; enum?: unknown[]; description?: string;
+  items?: OpenApiSchema; properties?: Record<string, OpenApiSchema>;
+}
+export interface OpenApiParametro { name: string; in: string; required?: boolean; description?: string; schema?: OpenApiSchema }
+export interface OpenApiOperacao {
+  summary?: string; description?: string; parameters?: OpenApiParametro[];
+  responses?: Record<string, { content?: Record<string, { schema?: OpenApiSchema }> }>;
+}
+export interface OpenApiDoc {
+  info: { title: string; description?: string };
+  paths: Record<string, Record<string, OpenApiOperacao>>;
+  components?: { schemas?: Record<string, OpenApiSchema> };
+}
 
 export const chavesApi = {
   listar: (clientId?: string) => apiGet<ChaveApi[]>(`/superadmin/api-chaves${clientId ? `?clientId=${clientId}` : ''}`),
@@ -33,9 +49,10 @@ export const chavesApi = {
 export const chavesMestrasApi = {
   listar: () => apiGet<ChaveMestra[]>('/superadmin/api-chaves-mestras'),
   acessos: (id: string) => apiGet<AcessoChaveMestra[]>(`/superadmin/api-chaves-mestras/${id}/acessos`),
-  criar: (body: { nome: string; ips: string[]; expiraEm: string }) => apiSend<ChaveCriada<ChaveMestra>>('POST', '/superadmin/api-chaves-mestras', body),
+  criar: (body: { nome: string; expiraEm: string }) => apiSend<ChaveCriada<ChaveMestra>>('POST', '/superadmin/api-chaves-mestras', body),
   resetar: (id: string) => apiSend<ChaveCriada<ChaveMestra>>('POST', `/superadmin/api-chaves-mestras/${id}/resetar`),
   revogar: (id: string) => apiSend<void>('DELETE', `/superadmin/api-chaves-mestras/${id}`),
+  documentacao: () => apiGet<OpenApiDoc>('/superadmin/api-chaves-mestras/documentacao'),
 };
 
 /** Situação para o selo da lista. */

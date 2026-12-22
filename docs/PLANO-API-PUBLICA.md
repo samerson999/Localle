@@ -101,7 +101,7 @@ Para a equipe da Localle consultar qualquer cliente pela API.
 
 - Emitida **só pelo superadmin**, no Console da Localle (`/locale/api`, aba "Chaves mestras"); mesmo formato de 64
   caracteres, com reset; tabela própria
-  `api_chaves_mestras` (mesmas colunas de `api_chaves`, **sem** `client_id`, mais `ips_permitidos cidr[] not null`).
+  `api_chaves_mestras` (mesmas colunas de `api_chaves`, **sem** `client_id`; a coluna `ips_permitidos` saiu em 22/12/2026).
 - O cliente vem **do caminho**, nunca de header/corpo — mesmo padrão do superadmin hoje (`auth.guard.ts`):
   `GET /v1/clientes` lista os clientes; `GET /v1/clientes/{clientId}/veiculos`, `.../posicoes/ultimas` etc. espelham
   as rotas da chave de cliente. Mesmas controllers públicas; o guard resolve o `clientId` do caminho para a chave
@@ -109,12 +109,12 @@ Para a equipe da Localle consultar qualquer cliente pela API.
   rotas sem `clientId` → `401`.
 - Sem rotas extras (faturamento, contratos, Console): só as mesmas consultas, em qualquer cliente.
 - Proteções obrigatórias, além das da chave de cliente:
-  1. **lista de IPs obrigatória** (a decisão 5 de não ter lista vale só para chave de cliente);
+  1. ~~lista de IPs obrigatória~~ — removida em 22/12/2026 (migration 1794530000000): basta o valor e a validade;
   2. **validade obrigatória**, máximo 90 dias;
   3. **toda requisição na auditoria** com `client_id` consultado, rota e IP (não só o agregado diário);
   4. **e-mail a todos os superadmins** na criação, na revogação e no primeiro uso de um IP;
   5. limite próprio: 300 req/min, 100.000/dia; módulos do contrato do cliente consultado continuam valendo.
-- Log `warn` em qualquer tentativa com chave mestra inválida, revogada ou de IP fora da lista.
+- Log `warn` em qualquer tentativa com chave mestra inválida, revogada .
 
 ## 4. Convenções do contrato
 
@@ -295,7 +295,7 @@ de poucos escopos e validade curta, e o cliente a revoga ao trocar pela definiti
 
 | Fase | Entrega | Testes |
 |---|---|---|
-| **0 — Fundação** | migration `api_chaves` e `api_uso_diario`; repository via `BaseRepository`; `ApiChaveGuard` + `@ApiPublica()`; limitador; `X-Request-Id`; aba "API" no Console (chaves dos clientes e mestras, 24/11); audit; Swagger; rota `/api/v1` no proxy do web; **chave mestra** (§ 3.6): migration `api_chaves_mestras`, tela no Console, rotas `/v1/clientes/{clientId}/...`, auditoria por requisição | chave mestra: IP fora da lista → 401; sem validade → recusada na criação; chave de cliente em `/v1/clientes/...` → 401; só superadmin cria/revoga; toda consulta gera linha de auditoria; isolamento (chave de A não lê nada de B; admin de A não lista/revoga chave de B); chave revogada/expirada/errada → 401; JWT em `/v1` → 401; chave em rota interna → 401; método ≠ GET → 405; módulo fora do contrato → 403; escopo faltando → 403; contrato suspenso → 401; 429 no limite; E2E do Console › API |
+| **0 — Fundação** | migration `api_chaves` e `api_uso_diario`; repository via `BaseRepository`; `ApiChaveGuard` + `@ApiPublica()`; limitador; `X-Request-Id`; aba "API" no Console (chaves dos clientes e mestras, 24/11); audit; Swagger; rota `/api/v1` no proxy do web; **chave mestra** (§ 3.6): migration `api_chaves_mestras`, tela no Console, rotas `/v1/clientes/{clientId}/...`, auditoria por requisição | chave mestra: sem validade → recusada na criação; chave de cliente em `/v1/clientes/...` → 401; só superadmin cria/revoga; toda consulta gera linha de auditoria; isolamento (chave de A não lê nada de B; admin de A não lista/revoga chave de B); chave revogada/expirada/errada → 401; JWT em `/v1` → 401; chave em rota interna → 401; método ≠ GET → 405; módulo fora do contrato → 403; escopo faltando → 403; contrato suspenso → 401; 429 no limite; E2E do Console › API |
 | **1 — Frota, cercas e telemetria** | § 4.1: frota e cadastros, cercas e regras, telemetria (posições, percurso, eventos, alertas, comandos) | integração contra o Postgres local por rota; cursor estável; janela acima do limite → 400; snapshot do `openapi-v1.json` |
 | **2 — Relatórios e operação** | § 4.1: relatórios, viagens, jornada, ranking | idem |
 | **3 — Módulos de custo** | § 4.1: combustível, multas, manutenção, checklist, pneus | idem |

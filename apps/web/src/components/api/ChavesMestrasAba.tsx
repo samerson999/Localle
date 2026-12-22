@@ -1,8 +1,8 @@
 // Console › API › Chaves mestras (docs/PLANO-API-PUBLICA.md § 3.6): consultam qualquer cliente pelo
-// caminho /api/v1/clientes/{clientId}/..., só dos IPs cadastrados e por no máximo 90 dias. Cada consulta fica registrada
+// caminho /api/v1/clientes/{clientId}/..., por no máximo 90 dias. Cada consulta fica registrada
 // aqui; o cliente não vê. Não aparecem na documentação pública da API.
 import { useState } from 'react';
-import { Badge, Button, Callout, Card, DateInput, Field, FormGroup, Input, Modal, Section, Table, Textarea, TextButton, confirmAction, toast } from '../ui';
+import { Badge, Button, Callout, Card, DateInput, Field, FormGroup, Input, Modal, Section, Table, TextButton, confirmAction, toast } from '../ui';
 import { useAdminQuery } from '../../lib/localleApi';
 import { chavesMestrasApi, situacaoDaChave, type ChaveMestra } from '../../lib/apiChavesApi';
 import { ChaveCriadaModal } from './ChaveCriadaModal';
@@ -23,7 +23,7 @@ export function ChavesMestrasAba() {
     try { await chavesMestrasApi.revogar(c.id); toast('Chave revogada.'); reload(); } catch (e: any) { toast(e.message || String(e), { tone: 'crit' }); }
   };
   const resetar = async (c: ChaveMestra) => {
-    if (!(await confirmAction({ title: 'Resetar a chave mestra?', detail: `"${c.nome}" ganha um valor novo, com os mesmos IPs e validade. O valor atual para de funcionar na hora.`, confirmLabel: 'Resetar' }))) return;
+    if (!(await confirmAction({ title: 'Resetar a chave mestra?', detail: `"${c.nome}" ganha um valor novo, com a mesma validade. O valor atual para de funcionar na hora.`, confirmLabel: 'Resetar' }))) return;
     try { setCriada({ chave: (await chavesMestrasApi.resetar(c.id)).chave, titulo: 'Chave mestra resetada' }); reload(); } catch (e: any) { toast(e.message || String(e), { tone: 'crit' }); }
   };
   const acoes = (c: ChaveMestra) => (
@@ -36,10 +36,10 @@ export function ChavesMestrasAba() {
   return (
     <>
         {error && <Callout tone="crit">Não foi possível carregar as chaves: {error}</Callout>}
-        <Section title="Chaves mestras" description="Consultam qualquer cliente pelo caminho /api/v1/clientes/{id}/..., só dos IPs cadastrados e por no máximo 90 dias. Cada consulta fica registrada; o cliente não vê." actions={<Button onClick={() => setCriando(true)}>Nova chave mestra</Button>}>
+        <Section title="Chaves mestras" description="Consultam qualquer cliente pelo caminho /api/v1/clientes/{id}/..., por no máximo 90 dias. Cada consulta fica registrada; o cliente não vê." actions={<Button onClick={() => setCriando(true)}>Nova chave mestra</Button>}>
           <Card>
-            <Table minWidth={860} loading={loading && !data} align={['left', 'left', 'left', 'left', 'left', 'right']}
-              head={['Chave', 'IPs permitidos', 'Situação', 'Último uso', 'Vence em', '']}
+            <Table minWidth={760} loading={loading && !data} align={['left', 'left', 'left', 'left', 'right']}
+              head={['Chave', 'Situação', 'Último uso', 'Vence em', '']}
               empty="Nenhuma chave mestra."
               card={(i) => {
                 const c = lista[i];
@@ -48,7 +48,6 @@ export function ChavesMestrasAba() {
                   <div className="flex flex-col gap-hair min-w-0">
                     <div className="flex items-baseline justify-between gap-stack"><span className="text-body font-medium min-w-0">{c.nome}</span><Badge tone={s.tone}>{s.label}</Badge></div>
                     <span className="text-small text-ink-2 font-mono">{c.prefixo}…</span>
-                    <span className="text-small text-ink-2 num">{c.ips_permitidos.join(', ')}</span>
                     <span className="text-caption text-ink-2">Último uso: {c.ultimo_uso_em ? fmtDT(c.ultimo_uso_em) : 'nunca'} · vence em {fmtD(c.expira_em)}</span>
                     <div className="mt-tight">{acoes(c)}</div>
                   </div>
@@ -58,7 +57,6 @@ export function ChavesMestrasAba() {
                 const s = situacaoDaChave(c);
                 return [
                   <span className="text-small"><span className="font-medium">{c.nome}</span><span className="block text-caption text-ink-2 font-mono">{c.prefixo}…</span></span>,
-                  <span className="text-small num">{c.ips_permitidos.join(', ')}</span>,
                   <Badge tone={s.tone}>{s.label}</Badge>,
                   <span className="text-small num">{c.ultimo_uso_em ? fmtDT(c.ultimo_uso_em) : 'Nunca'}</span>,
                   <span className="text-small num">{fmtD(c.expira_em)}<span className="block text-caption text-ink-2">criada por {c.criada_por_email ?? '—'}</span></span>,
@@ -67,7 +65,7 @@ export function ChavesMestrasAba() {
               })}
             />
           </Card>
-          <p className="text-caption text-ink-2">Uso: <span className="font-mono">GET /api/v1/clientes</span> lista os clientes; <span className="font-mono">GET /api/v1/clientes/{'{clientId}'}/veiculos</span> e as demais rotas da documentação, com o cliente no caminho. Todo superadmin recebe e-mail quando uma chave é criada, revogada ou usada de um IP novo.</p>
+          <p className="text-caption text-ink-2">Uso: <span className="font-mono">GET /api/v1/clientes</span> lista os clientes; <span className="font-mono">GET /api/v1/clientes/{'{clientId}'}/veiculos</span> e as demais rotas, com o cliente no caminho — veja a aba Documentação da mestra. Todo superadmin recebe e-mail quando uma chave é criada, revogada ou usada de um IP novo.</p>
         </Section>
       {criando && <NovaChaveMestraModal onClose={() => setCriando(false)} onCriada={(chave) => { setCriando(false); setCriada({ chave, titulo: 'Chave mestra criada' }); reload(); }} />}
       {criada && <ChaveCriadaModal chave={criada.chave} titulo={criada.titulo} onClose={() => setCriada(null)} />}
@@ -78,19 +76,17 @@ export function ChavesMestrasAba() {
 
 function NovaChaveMestraModal({ onClose, onCriada }: { onClose: () => void; onCriada: (chave: string) => void }) {
   const [nome, setNome] = useState('');
-  const [ips, setIps] = useState('');
   const [vence, setVence] = useState(diasAFrente(30));
   const [busy, setBusy] = useState(false);
-  const lista = ips.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
   const hoje = diasAFrente(0);
   const max = diasAFrente(MAX_DIAS - 1);
   const venceOk = !!vence && vence > hoje && vence <= max;
-  const valido = nome.trim() !== '' && lista.length > 0 && lista.length <= 20 && venceOk;
+  const valido = nome.trim() !== '' && venceOk;
 
   const criar = async () => {
     setBusy(true);
     try {
-      const { chave } = await chavesMestrasApi.criar({ nome: nome.trim(), ips: lista, expiraEm: new Date(`${vence}T23:59:59`).toISOString() });
+      const { chave } = await chavesMestrasApi.criar({ nome: nome.trim(), expiraEm: new Date(`${vence}T23:59:59`).toISOString() });
       onCriada(chave);
     } catch (e: any) {
       toast(e.message || String(e), { tone: 'crit' });
@@ -103,9 +99,6 @@ function NovaChaveMestraModal({ onClose, onCriada }: { onClose: () => void; onCr
     <Modal open onClose={onClose} title="Nova chave mestra" width="max-w-xl" footer={<><Button variant="quiet" onClick={onClose}>Cancelar</Button><Button loading={busy} disabled={!valido} onClick={criar}>Gerar chave</Button></>}>
       <FormGroup>
         <Field label="Nome" required><Input autoFocus value={nome} maxLength={80} placeholder="Ex.: Suporte, BI interno" onChange={(e) => setNome(e.target.value)} /></Field>
-        <Field label="IPs permitidos" required hint="Um por linha ou separados por vírgula. IP solto ou faixa (10.0.0.0/24). Até 20.">
-          <Textarea rows={3} value={ips} placeholder="200.141.18.98" onChange={(e) => setIps(e.target.value)} />
-        </Field>
         <Field label="Vence em" required hint={`No máximo ${MAX_DIAS} dias`} error={vence && !venceOk ? `Escolha uma data entre amanhã e ${fmtD(max + 'T12:00')}` : undefined}>
           <DateInput type="date" value={vence} min={diasAFrente(1)} max={max} onChange={(e) => setVence(e.target.value)} />
         </Field>

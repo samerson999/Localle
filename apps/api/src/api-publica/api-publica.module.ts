@@ -51,6 +51,7 @@ import { ApiChavesService } from './chaves/api-chaves.service';
 import { ApiChavesMestrasController } from './chaves-mestras/api-chaves-mestras.controller';
 import { ApiChavesMestrasRepository } from './chaves-mestras/api-chaves-mestras.repository';
 import { ApiChavesMestrasService } from './chaves-mestras/api-chaves-mestras.service';
+import { DocumentacaoMestra } from './chaves-mestras/documentacao-mestra';
 import { ClientesController } from './clientes.controller';
 import { VeiculosController } from './veiculos/veiculos.controller';
 
@@ -76,6 +77,6 @@ const LEITURA = [
 @Module({
   imports: [AuthGuardsModule, AuditModule, MailModule, QueueModule, AssetsModule, SettingsModule, OdometroModule],
   controllers: [...CONTROLLERS_V1, ClientesController, ApiChavesController, ApiChavesMestrasController],
-  providers: [ApiChaveGuard, CacheDeChaves, LimitadorDeTaxa, ApiChavesRepository, ApiChavesService, ApiChavesMestrasRepository, ApiChavesMestrasService, ...LEITURA],
+  providers: [ApiChaveGuard, CacheDeChaves, LimitadorDeTaxa, ApiChavesRepository, ApiChavesService, ApiChavesMestrasRepository, ApiChavesMestrasService, DocumentacaoMestra, ...LEITURA],
 })
 export class ApiPublicaModule {}

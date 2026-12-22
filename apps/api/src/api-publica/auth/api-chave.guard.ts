@@ -20,7 +20,7 @@ import { formatoDeChave, hashDaChave } from '../chaves/chave';
 import { ApiChavesRepository } from '../chaves/api-chaves.repository';
 import { ApiChavesMestrasRepository } from '../chaves-mestras/api-chaves-mestras.repository';
 import { ESCOPOS, type Escopo } from './escopos';
-import { ipPermitido, normalizarIp } from './ip';
+import { normalizarIp } from './ip';
 import { LimitadorDeTaxa } from './limitador';
 import { CacheDeChaves, type ChaveResolvida } from './cache-de-chaves';
 import { API_PUBLICA_KEY, SO_MESTRA, type ApiAuth } from './metadata';
@@ -38,7 +38,7 @@ const naoAutorizado = () => new UnauthorizedException({ statusCode: 401, codigo:
  * Autenticação da API pública (docs/PLANO-API-PUBLICA.md § 3.3 e § 3.6). Só roda em rota `@ApiPublica()`; o `AuthGuard`
  * global pula essas rotas, e este guard recusa JWT — chave nunca abre rota interna, JWT nunca abre `/v1`.
  *
- * Ordem: método → chave (formato, hash, validade) → IP (mestra) → cliente (da chave ou do caminho) → contrato
+ * Ordem: método → chave (formato, hash, validade) → cliente (da chave ou do caminho) → contrato
  * bloqueado → módulo do contrato → escopo → limite de requisições.
  */
 @Injectable()
@@ -83,7 +83,6 @@ export class ApiChaveGuard implements CanActivate, OnModuleDestroy {
     // rota só da chave mestra, sem cliente (lista de clientes)
     if (escopo === SO_MESTRA) {
       if (chave.tipo !== 'mestra') throw naoAutorizado();
-      this.conferirIp(chave, ip, requestId);
       this.registrarAcessoMestra(res, req, chave, null, ip);
       await this.limitar(res, chave, null);
       this.marcarUso(chave);
@@ -94,7 +93,6 @@ export class ApiChaveGuard implements CanActivate, OnModuleDestroy {
     const clientIdDoCaminho = req.params?.clientId;
     let clientId: string;
     if (chave.tipo === 'mestra') {
-      this.conferirIp(chave, ip, requestId);
       // a chave mestra só consulta pelo caminho com o cliente; nas rotas da chave de cliente ela não tem cliente
       if (!clientIdDoCaminho) throw naoAutorizado();
       if (!UUID.test(clientIdDoCaminho)) throw erro(400, 'cliente_invalido', 'Parâmetro "clientId" precisa ser um UUID');
@@ -125,12 +123,6 @@ export class ApiChaveGuard implements CanActivate, OnModuleDestroy {
     return true;
   }
 
-  private conferirIp(chave: ChaveResolvida, ip: string | null, requestId: string) {
-    if (ipPermitido(ip, chave.ips)) return;
-    this.logger.warn(`chave mestra fora da lista de IPs chave_id=${chave.id} ip=${ip} request_id=${requestId}`);
-    throw naoAutorizado();
-  }
-
   private async limitar(res: Response, chave: ChaveResolvida, clientId: string | null) {
     const lim = await this.limitador.consumir(chave.tipo, chave.id);
     res.setHeader('X-RateLimit-Limite', String(lim.limite));
@@ -150,10 +142,10 @@ export class ApiChaveGuard implements CanActivate, OnModuleDestroy {
     if (emCache) return emCache;
     let chave: ChaveResolvida | null = null;
     const c = await this.chaves.buscarValidaPorHash(hash);
-    if (c) chave = { tipo: 'cliente', id: c.id, clientId: c.client_id, escopos: c.escopos, ips: [], nome: c.nome };
+    if (c) chave = { tipo: 'cliente', id: c.id, clientId: c.client_id, escopos: c.escopos, nome: c.nome };
     else {
       const m = await this.mestras.buscarValidaPorHash(hash);
-      if (m) chave = { tipo: 'mestra', id: m.id, clientId: null, escopos: [], ips: m.ips_permitidos, nome: m.nome };
+      if (m) chave = { tipo: 'mestra', id: m.id, clientId: null, escopos: [], nome: m.nome };
     }
     if (chave) this.cache.guardar(k, chave);
     return chave;
