@@ -92,7 +92,34 @@ export class SuperadminClientsService {
   async listarUsuarios(clientId: string) {
     if (!(await this.clients.findById(clientId))) throw new NotFoundException('Cliente não encontrado');
     const users = await this.users.findManyByClient(clientId);
-    return users.map((u) => ({ id: u.id, email: u.email ?? u.username, role: u.role, ativo: u.desativado_em === null, pendente: u.password_hash === null }));
+    return users.map((u) => ({ id: u.id, email: u.email, username: u.username, role: u.role, ativo: u.desativado_em === null, pendente: u.password_hash === null }));
+  }
+
+  /**
+   * Suporte: a Locale corrige o e-mail de um usuário do cliente (ex.: admin cadastrado com e-mail errado ou que
+   * mudou de endereço). Com convite pendente, um código novo vai para o e-mail novo e o antigo deixa de valer.
+   * As sessões abertas continuam: o token não carrega o e-mail.
+   */
+  async alterarEmail(superadminId: string, clientId: string, userId: string, email: string): Promise<{ email: string; conviteEnviado: boolean; codigo: string | null }> {
+    const client = await this.clients.findById(clientId);
+    if (!client) throw new NotFoundException('Usuário não encontrado');
+    const { anterior, token, role } = await this.emailUnico(() =>
+      withTransaction(this.pool, async (tx) => {
+        const { rows: [user] } = await tx.query<UserEntity>('select * from users where client_id = $1 and id = $2 and excluido_em is null for update', [clientId, userId]);
+        if (!user) throw new NotFoundException('Usuário não encontrado');
+        if (user.email === email) throw new BadRequestException('O e-mail informado é o mesmo de agora');
+        await this.users.alterarEmail(clientId, userId, email, tx);
+        const token = user.password_hash === null ? await this.convites.emitir(tx, { userId, clientId, criadoPor: superadminId }) : null;
+        await this.audit.record(
+          { actorType: 'superadmin', actorId: superadminId, clientId, action: 'user.alterar_email', target: userId, before: { email: user.email }, after: { email } },
+          tx,
+        );
+        return { anterior: user.email, token, role: user.role };
+      }),
+    );
+    const entrega = token ? await this.convites.entregar(email, client.name, token, role) : { conviteEnviado: false, codigo: null };
+    this.logger.log(`e-mail alterado user_id=${userId} client_id=${clientId} por superadmin=${superadminId} tinha_email=${anterior !== null} convite_reemitido=${token !== null}`);
+    return { email, ...entrega };
   }
 
   /**

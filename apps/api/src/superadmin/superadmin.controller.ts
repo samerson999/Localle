@@ -97,6 +97,18 @@ export class SuperadminController {
     await this.clients.redefinirSenha(superadminId, clientId, userId, body?.novaSenha === undefined ? null : parseSenha(body.novaSenha, 'novaSenha'));
   }
 
+  /** Corpo: `{ email }`. Com convite pendente, o código novo vai para o e-mail novo (sem SMTP, volta em `codigo`). */
+  @Post('clients/:clientId/users/:userId/email')
+  @UseGuards(SuperadminGuard)
+  alterarEmail(
+    @CurrentUserId() superadminId: string,
+    @Param('clientId', ParseUUIDPipe) clientId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() body: unknown,
+  ) {
+    return this.clients.alterarEmail(superadminId, clientId, userId, parseConvidado(body).email);
+  }
+
   @Get('equipe')
   @UseGuards(SuperadminGuard)
   equipe() {

@@ -265,7 +265,7 @@ describe('SuperadminClientsService + convite de primeiro acesso', () => {
       const { client, admin } = await service.createClient(superadminId, { name: nome(), admin: { email: email() } });
       const { client: outro } = await service.createClient(superadminId, { name: nome() });
       criados.push(client.id, outro.id);
-      expect(await service.listarUsuarios(client.id)).toEqual([{ id: admin!.id, email: admin!.email, role: 'admin', ativo: true, pendente: true }]);
+      expect(await service.listarUsuarios(client.id)).toEqual([{ id: admin!.id, email: admin!.email, username: null, role: 'admin', ativo: true, pendente: true }]);
 
       const antes = Math.floor(Date.now() / 1000) - 5;
       await service.redefinirSenha(superadminId, client.id, admin!.id, 'senha-nova-do-suporte');
@@ -299,6 +299,54 @@ describe('SuperadminClientsService + convite de primeiro acesso', () => {
         if (original === undefined) delete process.env.SENHA_PADRAO_RESET;
         else process.env.SENHA_PADRAO_RESET = original;
       }
+    });
+  });
+
+  describe('alterar e-mail pelo Console', () => {
+    it('convite pendente: o código novo vai para o e-mail novo, o antigo não vale e a troca é auditada', async () => {
+      const antigo = email();
+      const novo = email();
+      const { client, admin } = await service.createClient(superadminId, { name: nome(), admin: { email: antigo } });
+      criados.push(client.id);
+      const codigoAntigo = await codigoRecebido(antigo);
+
+      expect(await service.alterarEmail(superadminId, client.id, admin!.id, novo)).toMatchObject({ email: novo, conviteEnviado: true });
+      await expect(convites.aceitar(antigo, codigoAntigo, 'minha-senha-forte')).rejects.toMatchObject({ status: 400 });
+      await convites.aceitar(novo, await codigoRecebido(novo), 'minha-senha-forte');
+      await expect(auth.login(novo, 'minha-senha-forte')).resolves.toHaveProperty('accessToken');
+
+      const { rows: log } = await pool.query("select actor_id, before, after from audit_log where action = 'user.alterar_email' and target = $1", [admin!.id]);
+      expect(log).toEqual([{ actor_id: superadminId, before: { email: antigo }, after: { email: novo } }]);
+    });
+
+    it('usuário ativo: entra com o e-mail novo, não com o antigo; e-mail novo fica sem confirmação e sem convite', async () => {
+      const antigo = email();
+      const novo = email();
+      const { client, admin } = await service.createClient(superadminId, { name: nome(), admin: { email: antigo } });
+      criados.push(client.id);
+      await service.redefinirSenha(superadminId, client.id, admin!.id, 'senha-do-usuario-1');
+
+      expect(await service.alterarEmail(superadminId, client.id, admin!.id, novo)).toEqual({ email: novo, conviteEnviado: false, codigo: null });
+      await expect(auth.login(novo, 'senha-do-usuario-1')).resolves.toHaveProperty('accessToken');
+      await expect(auth.login(antigo, 'senha-do-usuario-1')).rejects.toMatchObject({ status: 401 });
+      expect((await usersRepo.findOneByClient(client.id, admin!.id))?.email_confirmado_em).toBeNull();
+      const { rows: abertos } = await pool.query('select 1 from convites where user_id = $1 and usado_em is null and revogado_em is null', [admin!.id]);
+      expect(abertos).toHaveLength(0);
+    });
+
+    it('e-mail já usado é 409, o mesmo de agora é 400, outro cliente é 404 — e nada muda', async () => {
+      const meu = email();
+      const { client, admin } = await service.createClient(superadminId, { name: nome(), admin: { email: meu } });
+      const { client: outro, admin: adminOutro } = await service.createClient(superadminId, { name: nome(), admin: { email: email() } });
+      criados.push(client.id, outro.id);
+
+      await expect(service.alterarEmail(superadminId, client.id, admin!.id, adminOutro!.email!)).rejects.toMatchObject({ status: 409 });
+      await expect(service.alterarEmail(superadminId, client.id, admin!.id, meu)).rejects.toMatchObject({ status: 400 });
+      await expect(service.alterarEmail(superadminId, outro.id, admin!.id, email())).rejects.toMatchObject({ status: 404 });
+      await expect(service.alterarEmail(superadminId, randomUUID(), admin!.id, email())).rejects.toMatchObject({ status: 404 });
+      expect((await usersRepo.findOneByClient(client.id, admin!.id))?.email).toBe(meu);
+      const { rows: log } = await pool.query("select 1 from audit_log where action = 'user.alterar_email' and target = $1", [admin!.id]);
+      expect(log).toHaveLength(0);
     });
   });
 });

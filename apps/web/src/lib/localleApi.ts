@@ -454,7 +454,8 @@ export const alertaTiposCliente = {
     apiSend<AlertaTipoDoCliente>('PUT', `/alerta-tipos/${encodeURIComponent(chave)}`, ajuste),
 };
 
-export type UsuarioDoCliente = { id: string; email: string; role: 'admin' | 'gestor' | 'operador'; ativo: boolean; pendente: boolean };
+/** `email` nulo: usuário criado por nome de usuário que ainda não informou o e-mail. */
+export type UsuarioDoCliente = { id: string; email: string | null; username: string | null; role: 'admin' | 'gestor' | 'operador'; ativo: boolean; pendente: boolean };
 
 export const adminApi = {
   alertaTipos: () => apiGet<AlertaTipo[]>('/superadmin/alerta-tipos'),
@@ -468,6 +469,8 @@ export const adminApi = {
   usuariosDoCliente: (clientId: string) => apiGet<UsuarioDoCliente[]>(`/superadmin/clients/${clientId}/users`),
   /** `novaSenha` nula = a senha padrão de reset, configurada na API. */
   redefinirSenha: (clientId: string, userId: string, novaSenha: string | null) => apiSend('POST', `/superadmin/clients/${clientId}/users/${userId}/senha`, novaSenha === null ? {} : { novaSenha }),
+  /** Com convite pendente, o código novo vai para o e-mail novo. */
+  alterarEmailUsuario: (clientId: string, userId: string, email: string) => apiSend<Entrega & { email: string }>('POST', `/superadmin/clients/${clientId}/users/${userId}/email`, { email }),
   contratos: () => apiGet<AdminContrato[]>('/superadmin/contratos'),
   versoes: (contratoId: string) => apiGet<ContractVersion[]>(`/superadmin/contratos/${contratoId}/versoes`),
   criarContrato: (clientId: string, body: ContratoBody) => apiSend<AdminContrato>('POST', `/superadmin/clients/${clientId}/contrato`, body),

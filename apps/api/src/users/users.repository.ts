@@ -159,6 +159,16 @@ export class UsersRepository {
     }
   }
 
+  /**
+   * Troca feita pela Locale no Console: o e-mail novo nasce sem confirmação, e os códigos ainda abertos
+   * (confirmação de e-mail e redefinição de senha), que foram para o e-mail antigo, deixam de valer.
+   */
+  async alterarEmail(clientId: string, id: string, email: string, executor: Queryable): Promise<void> {
+    await executor.query('update users set email = $3, email_confirmado_em = null, updated_at = now() where client_id = $1 and id = $2', [clientId, id, email]);
+    await executor.query('update email_confirmacoes set revogado_em = now() where user_id = $1 and usado_em is null and revogado_em is null', [id]);
+    await executor.query('update senha_redefinicoes set revogado_em = now() where user_id = $1 and usado_em is null and revogado_em is null', [id]);
+  }
+
   /** E-mail confirmado no primeiro acesso (`EmailService`). */
   async definirEmail(clientId: string, id: string, email: string, executor: Queryable): Promise<void> {
     await executor.query('update users set email = $3, email_confirmado_em = now(), updated_at = now() where client_id = $1 and id = $2', [clientId, id, email]);
