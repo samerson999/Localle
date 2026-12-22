@@ -50,6 +50,8 @@ export function ModelosVeiculo() {
   );
 }
 
+const NOVA_MARCA = { value: '__nova__', label: 'Cadastrar nova marca' };
+
 function ModeloModal({ inicial, onClose }: { inicial: any; onClose: () => void }) {
   const c: CatalogoAtivos = useStore((s) => s.catalogoAtivos) || CATALOGO_VAZIO;
   // qualquer ativo pode ser de um modelo: o tipo é do ativo, não do modelo
@@ -60,6 +62,8 @@ function ModeloModal({ inicial, onClose }: { inicial: any; onClose: () => void }
   const usandoNovaMarca = m.marcaId === '__nova__';
   const repetido = !m.id && !usandoNovaMarca && m.marcaId ? mesmoNome(m.nome, c.modelos.filter((x) => x.marcaId === m.marcaId)) : undefined;
   const valido = chaveCatalogo(m.nome) && (usandoNovaMarca ? chaveCatalogo(m.novaMarca) : m.marcaId) && !repetido;
+  // "Cadastrar nova marca" fica sempre na lista, mesmo com a busca digitada (antes sumia ao filtrar)
+  const opcoesMarca = [...c.marcas.map((x) => ({ value: x.id, label: x.nome })), NOVA_MARCA];
   const t = busca.trim().toLowerCase();
   const visiveis = veiculos.filter((a: any) => !t || [a.name, a.plate, a.apelido].some((x) => (x || '').toLowerCase().includes(t)));
   const modeloAtual = (a: any) => (a.modeloId && a.modeloId !== m.id ? c.modelos.find((x) => x.id === a.modeloId)?.nome : null);
@@ -86,7 +90,7 @@ function ModeloModal({ inicial, onClose }: { inicial: any; onClose: () => void }
           {m.id
             ? <Input disabled value={c.marcas.find((x) => x.id === m.marcaId)?.nome || ''} />
             : <SearchSelect aria-label="Marca" value={m.marcaId} onChange={(v) => setM({ ...m, marcaId: v })} placeholder="Buscar marca"
-                options={[...c.marcas.map((x) => ({ value: x.id, label: x.nome })), { value: '__nova__', label: 'Cadastrar nova marca' }]} />}
+                options={opcoesMarca} onQuery={async (q) => [...opcoesMarca.filter((o) => o.value !== '__nova__' && o.label.toLowerCase().includes(q)), NOVA_MARCA]} />}
         </Field>
         {usandoNovaMarca && <Field label="Nome da nova marca"><Input value={m.novaMarca} onChange={(e) => setM({ ...m, novaMarca: e.target.value })} placeholder="Ex.: Volvo" /></Field>}
         <Field label="Modelo" hint={repetido ? `Já existe ${repetido.nome} nessa marca` : undefined}><Input value={m.nome} onChange={(e) => setM({ ...m, nome: e.target.value })} placeholder="Ex.: FH 540" /></Field>

@@ -23,6 +23,7 @@ import { downloadAssets, downloadErros, readSheet, planImport, applyImport, esco
 import { AUDIT_LABEL, fieldLabel, auditEntry } from '@localle/shared/audit';
 import { setDriver, linksOf, LINK_SOURCE, DRIVER_PARAMS, effectiveLink, driverConflicts, ackConflict } from '../lib/driverLinks';
 import { LIFECYCLE, lifeOf, setLifecycle, unlinkTracker, opAssets } from '../lib/assetLifecycle';
+import { MarcasVeiculo } from '../components/ativos/MarcasVeiculo';
 import { ModelosVeiculo } from '../components/ativos/ModelosVeiculo';
 import { OdometroAtivo } from '../components/ativos/OdometroAtivo';
 import { ORIGEM_ODOMETRO } from '../lib/odometroApi';
@@ -39,7 +40,7 @@ export default function Ativos() {
   // ?ativo=<id> (vindo do "Precisa de você") abre a ficha direto, também quando a frota chega depois da tela
   const assets = useStore((s) => s.assets);
   useUrlItem('ativo', (id) => assets.find((x: any) => x.id === id), (a: any) => { setTab('ativos'); setEdit(JSON.parse(JSON.stringify({ ...blank(a.kind), ...a, category: categoryOf(a) }))); }, [assets]);
-  const tabs = <Tabs value={tab} onChange={setTab} tabs={[{ key: 'ativos', label: 'Ativos' }, { key: 'grupos', label: 'Grupos' }, { key: 'motoristas', label: 'Motoristas' }, { key: 'operacoes', label: 'Operações' }, { key: 'modelos', label: 'Modelos' }, { key: 'tipos', label: 'Tipos' }, { key: 'alteracoes', label: 'Alterações' }]} />;
+  const tabs = <Tabs value={tab} onChange={setTab} tabs={[{ key: 'ativos', label: 'Ativos' }, { key: 'grupos', label: 'Grupos' }, { key: 'motoristas', label: 'Motoristas' }, { key: 'operacoes', label: 'Operações' }, { key: 'marcas', label: 'Marcas' }, { key: 'modelos', label: 'Modelos' }, { key: 'tipos', label: 'Tipos' }, { key: 'alteracoes', label: 'Alterações' }]} />;
   const podeEditar = usePode('ativos.editar');
   useMobilePageAction(tab === 'ativos' ? { label: 'Novo ativo', icon: 'mais', permissao: 'ativos.editar', onClick: () => setEdit(blank()) } : null);
   return (
@@ -53,6 +54,7 @@ export default function Ativos() {
         {tab === 'ativos' && <AssetList onOpen={(a: any) => setEdit(JSON.parse(JSON.stringify({ ...blank(a.kind), ...a, category: categoryOf(a) })))} />}
         {tab === 'grupos' && <Grupos />}
         {tab === 'operacoes' && <Operacoes />}
+        {tab === 'marcas' && <MarcasVeiculo />}
         {tab === 'modelos' && <ModelosVeiculo />}
         {tab === 'tipos' && <TiposEModelos />}
         {tab === 'motoristas' && <Drivers />}

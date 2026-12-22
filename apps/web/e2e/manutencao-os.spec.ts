@@ -85,12 +85,20 @@ test.describe('manutenção — plano por marcos', () => {
     execFileSync(process.execPath, ['scripts/e2e-manutencao.mjs', 'desfazer', n], { cwd: '../api' });
   });
 
+  test('marca cadastrada na aba Marcas de Ativos', async ({ page }) => {
+    await page.goto('/#/ativos?aba=marcas');
+    await page.getByLabel('Nome da nova marca').fill(`E2E Marca ${n}`);
+    await page.getByRole('button', { name: 'Adicionar marca' }).click();
+    await page.getByLabel('Buscar marca').fill(`E2E Marca ${n}`);
+    await expect(page.getByLabel(`Nome da marca E2E Marca ${n}`)).toBeVisible(CARGA);
+  });
+
   test('modelo cadastrado com o veículo, item, plano do modelo e preventiva pelo odômetro; odômetro na lista de ativos', async ({ page, isMobile }) => {
     // o modelo é cadastrado em Ativos › Modelos, com marca nova, e o veículo é ligado a ele ali
     await page.goto('/#/ativos?aba=modelos');
     await page.getByRole('button', { name: 'Novo modelo' }).click();
     let modal = page.getByRole('dialog');
-    await modal.getByRole('combobox', { name: 'Marca' }).fill('Cadastrar');
+    await modal.getByRole('combobox', { name: 'Marca' }).fill(`E2E Marca ${n}`); // digita a marca que não existe: "Cadastrar nova marca" tem de continuar na lista
     await page.getByRole('option', { name: 'Cadastrar nova marca' }).click();
     await modal.getByLabel('Nome da nova marca').fill(`E2E Marca ${n}`);
     await modal.getByLabel('Modelo', { exact: true }).fill(`Modelo ${n}`);
